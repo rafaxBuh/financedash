@@ -1,3 +1,4 @@
+import { ensureDefaultCategories } from '@/lib/categories'
 import { getDB, initDB } from '@/lib/db'
 import { RecurringTransaction } from '@/lib/types'
 import { processDueRecurring } from '@/lib/recurring'
@@ -10,11 +11,12 @@ export const dynamic = 'force-dynamic'
 
 export default async function RecorrentesPage() {
   const session = await getServerSession(authOptions)
-  if (!session?.user) redirect('/login')
-  const userId = (session.user as { id: string }).id
+  if (!session?.user?.id) redirect('/login')
+  const userId = session.user.id
 
   await initDB()
-  await processDueRecurring()
+  await ensureDefaultCategories(userId)
+  await processDueRecurring(userId)
   const sql = getDB()
 
   const [recurRows, catRows] = await Promise.all([
@@ -28,7 +30,7 @@ export default async function RecorrentesPage() {
       WHERE user_id = ${userId}
       ORDER BY created_at DESC
     `,
-    sql`SELECT id, name, type FROM categories ORDER BY type, name`,
+    sql`SELECT id, name, type FROM categories WHERE user_id = ${userId} ORDER BY type, name`,
   ])
 
   const recurring: RecurringTransaction[] = recurRows.map((r) => ({

@@ -4,8 +4,8 @@ import { authOptions } from './auth'
 
 export async function requireSession() {
   const session = await getServerSession(authOptions)
-  if (!session?.user?.email) {
-    return { session: null, error: NextResponse.json({ error: 'Não autorizado' }, { status: 401 }) }
+  if (!session?.user?.id) {
+    return { session: null, userId: null, error: NextResponse.json({ error: 'Não autorizado' }, { status: 401 }) }
   }
-  return { session, error: null }
+  return { session, userId: session.user.id, error: null }
 }

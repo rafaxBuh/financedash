@@ -1,3 +1,4 @@
+import { ensureDefaultCategories } from '@/lib/categories'
 import { getDB, initDB } from '@/lib/db'
 import { Transaction } from '@/lib/types'
 import { getServerSession } from 'next-auth'
@@ -73,10 +74,11 @@ function calcProgress(
 
 export default async function MetasPage() {
   const session = await getServerSession(authOptions)
-  if (!session?.user) redirect('/login')
-  const userId = (session.user as { id: string }).id
+  if (!session?.user?.id) redirect('/login')
+  const userId = session.user.id
 
   await initDB()
+  await ensureDefaultCategories(userId)
   const sql = getDB()
 
   const [goalRows, txRows, catRows, contribRows] = await Promise.all([
@@ -92,7 +94,7 @@ export default async function MetasPage() {
              created_at AS "createdAt"
       FROM transactions WHERE deleted = FALSE AND user_id = ${userId} ORDER BY date DESC
     `,
-    sql`SELECT name, type FROM categories ORDER BY type, name`,
+    sql`SELECT name, type FROM categories WHERE user_id = ${userId} ORDER BY type, name`,
     sql`
       SELECT gc.goal_id AS "goalId", COALESCE(SUM(gc.amount), 0) AS total
       FROM goal_contributions gc

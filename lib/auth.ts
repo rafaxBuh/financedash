@@ -1,8 +1,11 @@
 import CredentialsProvider from 'next-auth/providers/credentials'
 import bcrypt from 'bcryptjs'
-import { getDB } from './db'
-import { isRateLimited } from './rate-limit'
+import { getDB, initDB } from './db'
+import { isRateLimited, rateLimitClient } from './rate-limit'
+import { decode } from 'next-auth/jwt'
 import type { NextAuthOptions } from 'next-auth'
+
+const SESSION_AGE = 8 * 60 * 60
 
 export const authOptions: NextAuthOptions = {
   providers: [
@@ -13,16 +16,21 @@ export const authOptions: NextAuthOptions = {
         password: { label: 'Senha', type: 'password' },
       },
       async authorize(credentials, req) {
-        if (!credentials?.email || !credentials?.password) return null
+        if (typeof credentials?.email !== 'string' || typeof credentials?.password !== 'string' ||
+            !credentials.email || !credentials.password || credentials.email.length > 200) return null
 
-        // Rate limit: 10 attempts per IP per 15 minutes
-        const ip =
-          (req as { headers?: Record<string, string> }).headers?.['x-forwarded-for']?.split(',')[0]?.trim() ??
-          'unknown'
-        if (isRateLimited(`login:${ip}`, 10, 15 * 60 * 1000)) {
-          throw new Error('Muitas tentativas. Aguarde 15 minutos.')
+        const ip = rateLimitClient(req.headers?.['x-financedash-client-ip'])
+        let limited: boolean
+        try {
+          limited = await isRateLimited('login:ip:' + ip, 10, 900_000) ||
+            await isRateLimited('login:email:' + credentials.email.toLowerCase(), 10, 900_000)
+        } catch {
+          throw new Error('Login temporariamente indisponível. Tente novamente mais tarde.')
         }
+        if (limited) throw new Error('Muitas tentativas. Aguarde 15 minutos.')
 
+        if (bcrypt.truncates(credentials.password)) return null
+        await initDB()
         const sql = getDB()
         const rows = await sql`
           SELECT id, email, password_hash FROM users WHERE email = ${credentials.email} LIMIT 1
@@ -39,22 +47,46 @@ export const authOptions: NextAuthOptions = {
   ],
   session: {
     strategy: 'jwt',
-    maxAge: 8 * 60 * 60, // 8 hours
+    maxAge: SESSION_AGE, // 8 hours
   },
   jwt: {
-    maxAge: 8 * 60 * 60,
+    maxAge: SESSION_AGE,
+    async decode(params) {
+      const token = await decode(params)
+      if (!token?.sub || !token.sid) return null
+      const active = await getDB()`
+        SELECT expires_at FROM auth_sessions
+        WHERE id = ${token.sid} AND user_id = ${token.sub} AND expires_at > NOW()
+      `
+      if (!active.length) return null
+      token.sessionExpiresAt = new Date(active[0].expires_at).toISOString()
+      return token
+    },
   },
   pages: { signIn: '/login' },
   secret: process.env.NEXTAUTH_SECRET,
+  events: {
+    async signOut(message) {
+      if ('token' in message && message.token?.sub && message.token.sid) {
+        await getDB()`DELETE FROM auth_sessions WHERE id = ${message.token.sid} AND user_id = ${message.token.sub}`
+      }
+    },
+  },
   callbacks: {
     async jwt({ token, user }) {
-      if (user) token.id = user.id
+      if (user) {
+        token.sid = crypto.randomUUID()
+        await getDB()`
+          INSERT INTO auth_sessions (id, user_id, expires_at)
+          VALUES (${token.sid}, ${user.id}, NOW() + ${SESSION_AGE}::integer * INTERVAL '1 second')
+        `
+      }
       return token
     },
     async session({ session, token }) {
-      if (session.user && token.id) {
-        (session.user as { id?: string }).id = token.id as string
-      }
+      session.user.id = token.sub!
+      session.sessionId = token.sid!
+      if (typeof token.sessionExpiresAt === 'string') session.expires = token.sessionExpiresAt
       return session
     },
   },

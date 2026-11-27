@@ -15,46 +15,43 @@ function nextOccurrence(dateStr: string, frequency: Frequency): string {
   return format(next, 'yyyy-MM-dd')
 }
 
-export async function processDueRecurring(): Promise<void> {
+export async function processDueRecurring(userId: string): Promise<void> {
   try {
     const sql = getDB()
     const today = format(new Date(), 'yyyy-MM-dd')
 
     const due = await sql`
-      SELECT id, user_id, description, amount, type, category, frequency,
+      SELECT id, frequency,
              to_char(next_date, 'YYYY-MM-DD') AS next_date,
              to_char(end_date,  'YYYY-MM-DD') AS end_date
       FROM recurring_transactions
-      WHERE active = TRUE AND next_date <= ${today}
+      WHERE active = TRUE AND user_id = ${userId} AND next_date <= ${today}
     `
 
     for (const r of due) {
       const endDate = r.end_date as string | null
 
-      // If end_date passed, deactivate without generating a transaction
       if (endDate && r.next_date > endDate) {
-        await sql`UPDATE recurring_transactions SET active = FALSE WHERE id = ${r.id}`
+        await sql`
+          UPDATE recurring_transactions SET active = FALSE
+          WHERE id = ${r.id} AND user_id = ${userId} AND active AND next_date = ${r.next_date}
+        `
         continue
       }
 
-      const txId = safeId()
-      await sql`
-        INSERT INTO transactions (id, user_id, description, amount, type, category, date)
-        VALUES (${txId}, ${r.user_id}, ${r.description}, ${r.amount}, ${r.type}, ${r.category}, ${r.next_date})
-      `
-
       const next = nextOccurrence(r.next_date as string, r.frequency as Frequency)
-
-      // If next occurrence is past end_date, deactivate instead of scheduling another
-      if (endDate && next > endDate) {
-        await sql`
-          UPDATE recurring_transactions SET next_date = ${next}, active = FALSE WHERE id = ${r.id}
-        `
-      } else {
-        await sql`UPDATE recurring_transactions SET next_date = ${next} WHERE id = ${r.id}`
-      }
+      await sql`
+        WITH occurrence AS (
+          UPDATE recurring_transactions
+          SET next_date = ${next}, active = ${!endDate || next <= endDate}
+          WHERE id = ${r.id} AND user_id = ${userId} AND active AND next_date = ${r.next_date}
+          RETURNING user_id, description, amount, type, category
+        )
+        INSERT INTO transactions (id, user_id, description, amount, type, category, date)
+        SELECT ${safeId()}, user_id, description, amount, type, category, ${r.next_date}::date FROM occurrence
+      `
     }
   } catch {
-    // Silently skip if table not yet created
+    console.error('Falha ao processar recorrências')
   }
 }

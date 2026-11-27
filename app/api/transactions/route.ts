@@ -1,10 +1,10 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { type NextRequest, NextResponse } from 'next/server'
 import { getDB, initDB } from '@/lib/db'
 import { requireSession } from '@/lib/api-auth'
 import { transactionSchema, safeId } from '@/lib/validate'
 
 export async function GET() {
-  const { error } = await requireSession()
+  const { userId, error } = await requireSession()
   if (error) return error
 
   try {
@@ -16,7 +16,7 @@ export async function GET() {
              to_char(date, 'YYYY-MM-DD') AS date,
              created_at AS "createdAt"
       FROM transactions
-      WHERE deleted = FALSE
+      WHERE deleted = FALSE AND user_id = ${userId}
       ORDER BY date DESC, created_at DESC
     `
 
@@ -27,7 +27,7 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  const { error } = await requireSession()
+  const { userId, error } = await requireSession()
   if (error) return error
 
   try {
@@ -49,8 +49,8 @@ export async function POST(req: NextRequest) {
     const id = safeId()
 
     const rows = await sql`
-      INSERT INTO transactions (id, description, amount, type, category, date)
-      VALUES (${id}, ${description}, ${amount}, ${type}, ${category}, ${date})
+      INSERT INTO transactions (id, user_id, description, amount, type, category, date)
+      VALUES (${id}, ${userId}, ${description}, ${amount}, ${type}, ${category}, ${date})
       RETURNING id, description, amount, type, category,
                 to_char(date, 'YYYY-MM-DD') AS date,
                 created_at AS "createdAt"

@@ -9,8 +9,8 @@ import type { RecurringTransaction } from '@/lib/types'
 
 async function getAuthUserId(): Promise<string> {
   const session = await getServerSession(authOptions)
-  if (!session?.user?.email) throw new Error('Não autorizado')
-  return (session.user as { id: string }).id
+  if (!session?.user?.id) throw new Error('Não autorizado')
+  return session.user.id
 }
 
 function revalidateAll() {

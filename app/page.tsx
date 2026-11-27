@@ -65,11 +65,11 @@ function calcProgress(
 
 export default async function DashboardPage() {
   const session = await getServerSession(authOptions)
-  if (!session?.user) redirect('/login')
-  const userId = (session.user as { id: string }).id
+  if (!session?.user?.id) redirect('/login')
+  const userId = session.user.id
 
   await initDB()
-  await processDueRecurring()
+  await processDueRecurring(userId)
   const sql = getDB()
 
   const [txRows, goalRows, contribRows] = await Promise.all([

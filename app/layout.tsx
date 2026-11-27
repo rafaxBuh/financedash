@@ -8,6 +8,8 @@ import PWARegister from '@/components/PWARegister'
 
 const inter = Inter({ subsets: ['latin'] })
 
+export const dynamic = 'force-dynamic'
+
 export const metadata: Metadata = {
   title: 'FinanceDash - Controle Financeiro Pessoal',
   description: 'Gerencie suas finanças pessoais com facilidade',

@@ -1,10 +1,10 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { type NextRequest, NextResponse } from 'next/server'
 import { getDB, initDB } from '@/lib/db'
 import { requireSession } from '@/lib/api-auth'
 import { goalSchema, safeId } from '@/lib/validate'
 
 export async function GET() {
-  const { error } = await requireSession()
+  const { userId, error } = await requireSession()
   if (error) return error
 
   try {
@@ -14,7 +14,7 @@ export async function GET() {
       SELECT id, name, type, target_amount AS "targetAmount",
              category, to_char(deadline, 'YYYY-MM-DD') AS deadline,
              created_at AS "createdAt"
-      FROM goals
+      FROM goals WHERE user_id = ${userId}
       ORDER BY created_at DESC
     `
     return NextResponse.json(rows)
@@ -24,7 +24,7 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  const { error } = await requireSession()
+  const { userId, error } = await requireSession()
   if (error) return error
 
   try {
@@ -43,9 +43,9 @@ export async function POST(req: NextRequest) {
     const id = safeId()
 
     const rows = await sql`
-      INSERT INTO goals (id, name, type, target_amount, category, deadline)
+      INSERT INTO goals (id, user_id, name, type, target_amount, category, deadline)
       VALUES (
-        ${id}, ${name}, ${type}, ${target_amount},
+        ${id}, ${userId}, ${name}, ${type}, ${target_amount},
         ${category ?? null}, ${deadline ?? null}
       )
       RETURNING id, name, type,

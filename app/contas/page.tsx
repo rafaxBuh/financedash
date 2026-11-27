@@ -62,18 +62,21 @@ export default function ContasPage() {
 
       const widget = new window.PluggyConnect({
         connectToken: token,
-        includeSandbox: true,
+        includeSandbox: process.env.NODE_ENV !== 'production',
         onSuccess: async ({ item }: { item: { id: string; connector?: { name?: string } } }) => {
           setConnecting(false)
-          await fetch('/api/pluggy/accounts', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              itemId: item.id,
-              institutionName: item.connector?.name ?? null,
-            }),
-          })
-          loadAccounts()
+          try {
+            const response = await fetch('/api/pluggy/accounts', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ itemId: item.id }),
+            })
+            if (!response.ok) throw new Error('Falha ao salvar a conexão bancária.')
+            loadAccounts()
+            await handleSync()
+          } catch {
+            setConnectError('Falha ao salvar a conexão bancária.')
+          }
         },
         onError: (err: { message?: string }) => {
           console.error('Pluggy Connect error:', err)
@@ -101,7 +104,7 @@ export default function ContasPage() {
     try {
       const res = await fetch('/api/pluggy/sync', { method: 'POST' })
       const data = await res.json()
-      setSyncMessage(data.message ?? 'Sincronização concluída')
+      setSyncMessage(data.message ?? data.error ?? 'Sincronização concluída')
       loadAccounts()
     } catch {
       setSyncMessage('Erro ao sincronizar.')

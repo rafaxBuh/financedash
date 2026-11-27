@@ -8,8 +8,8 @@ import { goalSchema, goalContributionSchema, safeId } from '@/lib/validate'
 
 async function getAuthUserId(): Promise<string> {
   const session = await getServerSession(authOptions)
-  if (!session?.user?.email) throw new Error('Não autorizado')
-  return (session.user as { id: string }).id
+  if (!session?.user?.id) throw new Error('Não autorizado')
+  return session.user.id
 }
 
 function revalidateAll() {
@@ -77,27 +77,22 @@ export async function addContribution(data: {
 
   const contributionDate = parsed.data.date ?? new Date().toISOString().split('T')[0]
 
-  // Verify goal belongs to this user
-  const goalRows = await sql`SELECT name FROM goals WHERE id = ${data.goalId} AND user_id = ${userId} LIMIT 1`
-  if (goalRows.length === 0) throw new Error('Meta não encontrada')
-  const goalName = goalRows[0].name
-
-  // Insert contribution
-  const contribId = safeId()
-  await sql`
-    INSERT INTO goal_contributions (id, goal_id, amount, note, date)
-    VALUES (${contribId}, ${data.goalId}, ${parsed.data.amount}, ${parsed.data.note ?? null}, ${contributionDate})
-  `
-
-  // Create an expense transaction so the amount leaves the balance
-  const txId = safeId()
-  const description = parsed.data.note?.trim()
-    ? `Meta: ${goalName} — ${parsed.data.note.trim()}`
-    : `Meta: ${goalName}`
-  await sql`
+  const rows = await sql`
+    WITH owned AS (
+      SELECT id, name FROM goals WHERE id = ${data.goalId} AND user_id = ${userId}
+      FOR KEY SHARE
+    ), contribution AS (
+      INSERT INTO goal_contributions (id, goal_id, amount, note, date)
+      SELECT ${safeId()}, id, ${parsed.data.amount}, ${parsed.data.note ?? null}, ${contributionDate}::date FROM owned
+      RETURNING goal_id
+    )
     INSERT INTO transactions (id, user_id, description, amount, type, category, date)
-    VALUES (${txId}, ${userId}, ${description}, ${parsed.data.amount}, 'expense', 'Outros', ${contributionDate})
+    SELECT ${safeId()}, ${userId}, 'Meta: ' || owned.name || ${parsed.data.note?.trim() ? ' — ' + parsed.data.note.trim() : ''},
+           ${parsed.data.amount}, 'expense', 'Outros', ${contributionDate}::date
+    FROM contribution JOIN owned ON owned.id = contribution.goal_id
+    RETURNING id
   `
+  if (!rows.length) throw new Error('Meta não encontrada')
 
   revalidateAll()
 }

@@ -1,10 +1,10 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { type NextRequest, NextResponse } from 'next/server'
 import { getDB, initDB } from '@/lib/db'
 import { requireSession } from '@/lib/api-auth'
 import { goalContributionSchema, safeId } from '@/lib/validate'
 
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
-  const { error } = await requireSession()
+  const { userId, error } = await requireSession()
   if (error) return error
 
   const { id } = params
@@ -26,11 +26,15 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     const cid = safeId()
     const contributionDate = date ?? new Date().toISOString().split('T')[0]
 
-    await sql`
+    const rows = await sql`
       INSERT INTO goal_contributions (id, goal_id, amount, note, date)
-      VALUES (${cid}, ${id}, ${amount}, ${note ?? null}, ${contributionDate})
+      SELECT ${cid}, id, ${amount}, ${note ?? null}, ${contributionDate}
+      FROM goals WHERE id = ${id} AND user_id = ${userId}
+      FOR KEY SHARE
+      RETURNING id
     `
 
+    if (!rows.length) return NextResponse.json({ error: 'Meta não encontrada' }, { status: 404 })
     return NextResponse.json({ ok: true }, { status: 201 })
   } catch {
     return NextResponse.json({ error: 'Erro interno' }, { status: 500 })

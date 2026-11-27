@@ -5,18 +5,20 @@ import { requireSession } from '@/lib/api-auth'
 import { isRateLimited } from '@/lib/rate-limit'
 
 export async function POST() {
-  const { session, error } = await requireSession()
+  const { userId, error } = await requireSession()
   if (error) return error
 
-  // Rate limit sync: 5 times per 10 minutes per user
-  const userKey = `sync:${session!.user!.email}`
-  if (isRateLimited(userKey, 5, 10 * 60 * 1000)) {
-    return NextResponse.json({ error: 'Muitas sincronizações. Aguarde alguns minutos.' }, { status: 429 })
+  try {
+    if (await isRateLimited('sync:' + userId, 5, 600_000)) {
+      return NextResponse.json({ error: 'Muitas sincronizações. Aguarde alguns minutos.' }, { status: 429 })
+    }
+  } catch {
+    return NextResponse.json({ error: 'Serviço temporariamente indisponível' }, { status: 503 })
   }
 
   try {
     const sql = getDB()
-    const accounts = await sql`SELECT item_id AS "itemId" FROM connected_accounts`
+    const accounts = await sql`SELECT item_id AS "itemId" FROM connected_accounts WHERE user_id = ${userId}`
 
     if (accounts.length === 0) {
       return NextResponse.json({ imported: 0, message: 'Nenhuma conta conectada' })
@@ -24,7 +26,7 @@ export async function POST() {
 
     let imported = 0
     for (const { itemId } of accounts) {
-      imported += await syncItem(itemId as string)
+      imported += await syncItem(itemId as string, userId)
     }
 
     return NextResponse.json({ imported, message: `${imported} transações importadas` })

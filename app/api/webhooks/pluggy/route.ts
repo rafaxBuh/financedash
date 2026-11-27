@@ -1,88 +1,55 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { type NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
 import { getDB, initDB } from '@/lib/db'
-import { syncItem, getPluggyClient } from '@/lib/pluggy'
-import { safeId } from '@/lib/validate'
-import crypto from 'crypto'
+import { syncItem } from '@/lib/pluggy'
+import { verifyPluggySignature, verifyWebhookAuthorization } from '@/lib/pluggy-signature'
 
-function verifySignature(body: string, signature: string | null, secret: string): boolean {
-  if (!signature) return false
-  try {
-    const expected = crypto
-      .createHmac('sha256', secret)
-      .update(body)
-      .digest('hex')
-    // Pluggy may prefix with "sha256="
-    const received = signature.startsWith('sha256=') ? signature.slice(7) : signature
-    return crypto.timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(received, 'hex'))
-  } catch {
-    return false
-  }
-}
-
-async function handleItemCreated(itemId: string) {
-  await initDB()
-  const sql = getDB()
-  const pluggy = getPluggyClient()
-
-  let institutionName: string | null = null
-  try {
-    const item = await pluggy.fetchItem(itemId)
-    institutionName = item.connector?.name ?? null
-  } catch {}
-
-  const id = safeId()
-  await sql`
-    INSERT INTO connected_accounts (id, item_id, institution_name)
-    VALUES (${id}, ${itemId}, ${institutionName})
-    ON CONFLICT (item_id) DO UPDATE SET institution_name = EXCLUDED.institution_name
-  `
-
-  // Fire & forget — must return within 5s
-  syncItem(itemId).catch((err) => console.error('[webhook] sync error:', err))
-}
-
-async function handleItemUpdated(itemId: string) {
-  syncItem(itemId).catch((err) => console.error('[webhook] sync error:', err))
-}
+const eventSchema = z.object({
+  clientId: z.string(),
+  eventId: z.string().min(1).max(200),
+  event: z.string(),
+  itemId: z.uuid().optional(),
+})
 
 export async function POST(req: NextRequest) {
-  const webhookSecret = process.env.PLUGGY_WEBHOOK_SECRET
+  const { PLUGGY_CLIENT_ID, PLUGGY_WEBHOOK_SECRET, PLUGGY_WEBHOOK_SECRET_PREVIOUS } = process.env
+  const { PLUGGY_WEBHOOK_HEADER_TOKEN, PLUGGY_WEBHOOK_HEADER_TOKEN_PREVIOUS } = process.env
+  if (!PLUGGY_CLIENT_ID || !PLUGGY_WEBHOOK_SECRET || !PLUGGY_WEBHOOK_HEADER_TOKEN) {
+    return NextResponse.json({ error: 'Webhook indisponível' }, { status: 503 })
+  }
 
-  const rawBody = await req.text()
+  const authorization = [PLUGGY_WEBHOOK_HEADER_TOKEN]
+  if (PLUGGY_WEBHOOK_HEADER_TOKEN_PREVIOUS) authorization.push(PLUGGY_WEBHOOK_HEADER_TOKEN_PREVIOUS)
+  if (!verifyWebhookAuthorization(req.headers.get('authorization'), authorization)) {
+    return NextResponse.json({ error: 'Autorização inválida' }, { status: 401 })
+  }
 
-  // Verify signature when secret is configured
-  if (webhookSecret) {
-    const signature = req.headers.get('x-pluggy-signature') ?? req.headers.get('x-signature')
-    if (!verifySignature(rawBody, signature, webhookSecret)) {
-      return NextResponse.json({ error: 'Assinatura inválida' }, { status: 401 })
+  const body = Buffer.from(await req.arrayBuffer())
+  const secrets = [PLUGGY_WEBHOOK_SECRET]
+  if (PLUGGY_WEBHOOK_SECRET_PREVIOUS) secrets.push(PLUGGY_WEBHOOK_SECRET_PREVIOUS)
+  if (!verifyPluggySignature(body, req.headers.get('x-pluggy-signature'), secrets)) {
+    return NextResponse.json({ error: 'Assinatura inválida' }, {
+      status: PLUGGY_WEBHOOK_SECRET_PREVIOUS ? 503 : 401,
+    })
+  }
+
+  const payload = await new Response(body.toString('utf8')).json().catch(() => null)
+  const parsed = eventSchema.safeParse(payload)
+  if (!parsed.success) return NextResponse.json({ error: 'Evento inválido' }, { status: 400 })
+
+  const { clientId, eventId, event, itemId } = parsed.data
+  if (clientId !== PLUGGY_CLIENT_ID) return NextResponse.json({ error: 'Aplicação inválida' }, { status: 401 })
+
+  if (itemId && (event === 'item/created' || event === 'item/updated')) {
+    try {
+      await initDB()
+      const accounts = await getDB()`
+        SELECT user_id FROM connected_accounts WHERE item_id = ${itemId} AND user_id IS NOT NULL
+      `
+      if (accounts.length) await syncItem(itemId, accounts[0].user_id as string, eventId)
+    } catch {
+      return NextResponse.json({ error: 'Falha temporária de sincronização' }, { status: 503 })
     }
-  }
-
-  let event: { event: string; eventId?: string; itemId?: string; error?: unknown }
-  try {
-    event = JSON.parse(rawBody)
-  } catch {
-    return NextResponse.json({ error: 'JSON inválido' }, { status: 400 })
-  }
-
-  if (!event.event || typeof event.event !== 'string') {
-    return NextResponse.json({ error: 'Evento inválido' }, { status: 400 })
-  }
-
-  console.log(`[webhook] ${event.event} | eventId: ${event.eventId}`)
-
-  switch (event.event) {
-    case 'item/created':
-      if (event.itemId) await handleItemCreated(event.itemId)
-      break
-    case 'item/updated':
-      if (event.itemId) await handleItemUpdated(event.itemId)
-      break
-    case 'item/error':
-      console.error(`[webhook] item/error | itemId: ${event.itemId}`)
-      break
-    default:
-      console.log(`[webhook] unhandled event: ${event.event}`)
   }
 
   return NextResponse.json({ received: true })
