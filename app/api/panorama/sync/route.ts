@@ -2,7 +2,7 @@ import { NextRequest,NextResponse } from 'next/server'
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 import { requireSession } from '@/lib/api-auth'
-import { syncPanorama } from '@/lib/panorama-sync'
+import { syncPanorama, PanoramaSyncFailure } from '@/lib/panorama-sync'
 import { isRateLimited } from '@/lib/rate-limit'
 const schema=z.object({profile:z.enum(['PF','PJ','unassigned']).default('unassigned'),days:z.union([z.literal(30),z.literal(60),z.literal(90)]).default(90)})
 const running=new Set<string>()
@@ -20,7 +20,9 @@ export async function POST(request:NextRequest) {
     revalidatePath('/');revalidatePath('/transacoes');revalidatePath('/contas')
     return NextResponse.json(result)
   } catch(error) {
-    console.error('[panorama] import failed:',error instanceof Error?error.name:'UnknownError')
-    return NextResponse.json({error:'A importação não foi concluída. Sua autorização foi preservada; tente novamente. Lançamentos já importados não serão duplicados.'},{status:502})
+    const failure=error instanceof PanoramaSyncFailure?error:null
+    console.error('[panorama] import failed:',{stage:failure?.stage || 'unknown',code:failure?.code || 'unknown'})
+    if(failure?.code==='rate_limit')return NextResponse.json({error:'A Belvo limitou temporariamente as consultas. Aguarde alguns minutos para importar novamente. Os dados já salvos foram mantidos.'},{status:429})
+    return NextResponse.json({error:'A importação não foi concluída. Sua autorização e os dados já salvos foram preservados; tente novamente mais tarde.'},{status:502})
   } finally {running.delete(userId)}
 }

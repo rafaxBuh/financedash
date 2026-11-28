@@ -127,42 +127,75 @@ const PANORAMA_READ_TOOLS = {
 } as const
 export type PanoramaResource = keyof typeof PANORAMA_READ_TOOLS
 
-export function parsePanoramaToolResult(result: unknown): unknown {
-  if (!result || typeof result !== 'object') throw new Error('A Belvo retornou um formato não reconhecido.')
-  const payload = result as Record<string, unknown>
-  if (payload.isError === true) throw new Error('A Belvo não conseguiu consultar este recurso.')
-  if (payload.structuredContent !== undefined) return payload.structuredContent
-  if (!Array.isArray(payload.content)) throw new Error('A Belvo retornou um formato não reconhecido.')
-  const text = payload.content.filter((item): item is { type: 'text'; text: string } =>
+export class PanoramaSourceError extends Error {
+  readonly name = 'PanoramaSourceError'
+  constructor(readonly code: 'rate_limit' | 'source_error') {
+    super(code === 'rate_limit' ? 'A Belvo limitou temporariamente as consultas. Aguarde alguns minutos.' : 'A Belvo não conseguiu consultar este recurso.')
+    Object.setPrototypeOf(this, new.target.prototype)
+  }
+}
+function isRateLimitError(value: unknown): boolean {
+  if (typeof value === 'string') return /rate[\s_-]*limit|too[\s_-]*many|\b429\b|throttl/i.test(value)
+  if (!value || typeof value !== 'object') return false
+  const error = value as Record<string, unknown>
+  return error.code === 429 || error.status === 429 || error.statusCode === 429 || isRateLimitError(error.message)
+}
+function toolText(content: unknown) {
+  return Array.isArray(content) ? content.filter((item): item is { type: 'text'; text: string } =>
     item !== null && typeof item === 'object' && item.type === 'text' && typeof item.text === 'string'
-  ).map(item => item.text).join('\n').trim()
-  if (!text) throw new Error('A Belvo não retornou dados para este recurso.')
-  try { return JSON.parse(text) as unknown }
-  catch { throw new Error('A Belvo retornou um formato não reconhecido.') }
+  ).map(item => item.text).join('\n').trim() : ''
 }
 
-export async function readPanoramaResource(userId: string, resource: PanoramaResource, args: Record<string, unknown> = {}): Promise<unknown> {
-  if (!Object.prototype.hasOwnProperty.call(PANORAMA_READ_TOOLS, resource)) throw new Error('Recurso Belvo não permitido.')
-  const toolName = PANORAMA_READ_TOOLS[resource]
+export function parsePanoramaToolResult(result: unknown): unknown {
+  if (!result || typeof result !== 'object') throw new PanoramaSourceError('source_error')
+  const payload = result as Record<string, unknown>
+  if (payload.isError === true) throw new PanoramaSourceError(isRateLimitError(toolText(payload.content)) ? 'rate_limit' : 'source_error')
+  if (payload.structuredContent !== undefined) return payload.structuredContent
+  const text = toolText(payload.content)
+  if (!text) throw new PanoramaSourceError('source_error')
+  try { return JSON.parse(text) as unknown }
+  catch { throw new PanoramaSourceError('source_error') }
+}
+
+export type PanoramaRead = (resource: PanoramaResource, args?: Record<string, unknown>) => Promise<unknown>
+export async function withPanoramaReader<T>(userId: string, work: (read: PanoramaRead) => Promise<T>): Promise<T> {
   const provider = await panoramaProvider(userId)
   if (!provider.saved.tokens) throw new Error('Autorize a Belvo primeiro.')
   const client = new Client({ name: 'FinanceDash', version: '0.1.0' })
   try {
     await client.connect(new StreamableHTTPClientTransport(new URL(PANORAMA_URL), { authProvider: provider, fetch: panoramaFetch }))
+    const discovered = new Map<string, boolean>()
+    const allowedNames = new Set<string>(Object.values(PANORAMA_READ_TOOLS))
     let cursor: string | undefined
     const seen = new Set<string>()
     for (let page = 0; page < 25; page++) {
       const tools = await client.listTools(cursor ? { cursor } : undefined)
-      const tool = tools.tools.find(item => item.name === toolName)
-      if (tool) {
-        if (tool.annotations?.readOnlyHint !== true || tool.annotations?.destructiveHint === true) throw new Error('O recurso Belvo não está marcado como somente leitura.')
-        const result = await client.callTool({ name: toolName, arguments: args }, undefined, { timeout: 30000 })
-        return parsePanoramaToolResult(result)
+      for (const tool of tools.tools) {
+        if (!allowedNames.has(tool.name)) continue
+        const readOnly = tool.annotations?.readOnlyHint === true && tool.annotations?.destructiveHint !== true
+        // Conflicting duplicate metadata must never relax a prior read-only restriction.
+        discovered.set(tool.name, readOnly && discovered.get(tool.name) !== false)
       }
-      if (!tools.nextCursor || seen.has(tools.nextCursor)) break
+      if (discovered.size === allowedNames.size || !tools.nextCursor || seen.has(tools.nextCursor)) break
       cursor = tools.nextCursor
       seen.add(cursor)
     }
-    throw new Error('O recurso solicitado não está disponível nesta conexão Belvo.')
+    return await work(async (resource, args = {}) => {
+      if (!Object.prototype.hasOwnProperty.call(PANORAMA_READ_TOOLS, resource)) throw new Error('Recurso Belvo não permitido.')
+      const toolName = PANORAMA_READ_TOOLS[resource]
+      if (!discovered.has(toolName)) throw new Error('O recurso solicitado não está disponível nesta conexão Belvo.')
+      if (!discovered.get(toolName)) throw new Error('O recurso Belvo não está marcado como somente leitura.')
+      const result = await client.callTool({ name: toolName, arguments: args }, undefined, { timeout: 30000 })
+      return parsePanoramaToolResult(result)
+    })
+  } catch (error) {
+    if (error instanceof PanoramaSourceError) throw error
+    if (isRateLimitError(error)) throw new PanoramaSourceError('rate_limit')
+    throw error
   } finally { await client.close() }
+}
+
+export async function readPanoramaResource(userId: string, resource: PanoramaResource, args: Record<string, unknown> = {}): Promise<unknown> {
+  if (!Object.prototype.hasOwnProperty.call(PANORAMA_READ_TOOLS, resource)) throw new Error('Recurso Belvo não permitido.')
+  return withPanoramaReader(userId, read => read(resource, args))
 }

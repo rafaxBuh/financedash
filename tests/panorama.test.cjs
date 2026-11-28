@@ -5,7 +5,7 @@ const original=mod.require.bind(mod)
 mod.require=name=>name==='server-only'?{}:name==='./db'?{initDB:async()=>{},getDB:()=>async()=>[]}:original(name)
 process.env.NEXTAUTH_SECRET='test-only-encryption-key-not-a-production-secret'
 mod._compile(ts.transpileModule(fs.readFileSync(filename,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,esModuleInterop:true}}).outputText,filename)
-const {encryptPanorama,decryptPanorama,validPanoramaState,panoramaFetch,PanoramaProvider,parsePanoramaToolResult,readPanoramaResource}=mod.exports
+const {encryptPanorama,decryptPanorama,validPanoramaState,panoramaFetch,PanoramaProvider,PanoramaSourceError,parsePanoramaToolResult,readPanoramaResource}=mod.exports
 test('OAuth tokens are authenticated ciphertext tied to their owning user',()=>{
   const state={tokens:{access_token:'sensitive-access',refresh_token:'sensitive-refresh',token_type:'Bearer'}}
   const encrypted=encryptPanorama(state,'owner-a')
@@ -32,11 +32,17 @@ test('resource reader accepts structured results and text JSON but rejects tool 
   assert.deepEqual(parsePanoramaToolResult({structuredContent:{results:[]},content:[{type:'text',text:'ignored'}]}),{results:[]})
   assert.deepEqual(parsePanoramaToolResult({content:[{type:'text',text:'{"results":[{"id":"account"}]}'}]}),{results:[{id:'account'}]})
   assert.throws(()=>parsePanoramaToolResult({isError:true,structuredContent:{results:[]}}),/não conseguiu/)
-  assert.throws(()=>parsePanoramaToolResult({content:[{type:'text',text:'private error details'}]}),/formato não reconhecido/)
+  assert.throws(()=>parsePanoramaToolResult({content:[{type:'text',text:'private error details'}]}),error=>error.code==='source_error'&&!error.message.includes('private'))
   await assert.rejects(readPanoramaResource('owner','refresh_connection'),/não permitido/)
 })
+test('provider errors expose only safe rate-limit or source-error codes',()=>{
+  for(const text of ['Rate limit exceeded: private details','Too many requests','HTTP 429','rate_limited']) {
+    assert.throws(()=>parsePanoramaToolResult({isError:true,content:[{type:'text',text}]}),error=>error instanceof PanoramaSourceError&&error.code==='rate_limit'&&!error.message.includes('private'))
+  }
+  assert.throws(()=>parsePanoramaToolResult({isError:true,content:[{type:'text',text:'private internal failure'}]}),error=>error instanceof PanoramaSourceError&&error.code==='source_error'&&!error.message.includes('private'))
+})
 test('resource calls require an explicitly read-only tool and never invoke the mutation tool',async()=>{
-  let readOnly=false,closed=0
+  let readOnly=false,closed=0,created=0,connected=0,discovered=0
   const calls=[]
   const fixtureModule=new Module(filename,module)
   fixtureModule.filename=filename;fixtureModule.paths=Module._nodeModulePaths(path.dirname(filename))
@@ -46,8 +52,9 @@ test('resource calls require an explicitly read-only tool and never invoke the m
     if(name==='server-only')return {}
     if(name==='./db')return {initDB:async()=>{},getDB:()=>async parts=>parts.join('').includes('SELECT encrypted_state')?[{encrypted_state:encrypted}]:[]}
     if(name==='@modelcontextprotocol/sdk/client/index.js')return {Client:class {
-      async connect(){}
-      async listTools(){return {tools:[{name:'open_finance_list_transactions',annotations:{readOnlyHint:readOnly}},{name:'refresh_connection',annotations:{readOnlyHint:false}}]}}
+      constructor(){created++}
+      async connect(){connected++}
+      async listTools(){discovered++;return {tools:[{name:'open_finance_list_transactions',annotations:{readOnlyHint:readOnly}},{name:'open_finance_list_accounts',annotations:{readOnlyHint:true}},{name:'refresh_connection',annotations:{readOnlyHint:false}}]}}
       async callTool(params){calls.push(params);return {content:[{type:'text',text:'{"results":[]}'}]}}
       async close(){closed++}
     }}
@@ -60,4 +67,10 @@ test('resource calls require an explicitly read-only tool and never invoke the m
   assert.deepEqual(await fixtureModule.exports.readPanoramaResource('owner','transactions',{page_size:10}),{results:[]})
   assert.deepEqual(calls,[{name:'open_finance_list_transactions',arguments:{page_size:10}}])
   assert.equal(closed,2)
+  await fixtureModule.exports.withPanoramaReader('owner',async read=>{
+    assert.deepEqual(await read('accounts',{page_size:10}),{results:[]})
+    assert.deepEqual(await read('transactions',{page_size:10,cursor:'page-two'}),{results:[]})
+  })
+  assert.equal(created,3);assert.equal(connected,3);assert.equal(discovered,3);assert.equal(closed,3)
+  assert.deepEqual(calls.slice(1),[{name:'open_finance_list_accounts',arguments:{page_size:10}},{name:'open_finance_list_transactions',arguments:{page_size:10,cursor:'page-two'}}])
 })
