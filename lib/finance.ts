@@ -6,6 +6,7 @@ export type FinanceRecurring = RecurringTransaction & { profile: Profile }
 export interface Position {
   id: string; name: string; kind: 'account' | 'card' | 'loan' | 'installment'; profile: Profile
   amount: number; limit: number; payment: number; dueDate: string | null; remaining: number; payoff: number | null; updatedAt: string
+  source?: 'manual' | 'belvo'
 }
 export interface ForecastEntry { id: string; description: string; date: string; amount: number; type: 'income' | 'expense'; source: string }
 export function todayKey() { const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date()); return ['year', 'month', 'day'].map(key => parts.find(p => p.type === key)!.value).join('-') }
@@ -31,7 +32,8 @@ export function analyze(transactions: FinanceTransaction[], recurring: FinanceRe
   const start = dateKey(addDays(parseISO(today), 1 - days))
   const period = transactions.filter(t => t.date >= start && t.date <= today)
   const historical = transactions.filter(t => t.date <= today)
-  const accounts = positions.filter(p => p.kind === 'account')
+  const bankAccounts = positions.filter(p => p.kind === 'account' && p.source === 'belvo')
+  const accounts = bankAccounts.length ? bankAccounts : positions.filter(p => p.kind === 'account')
   const balance = accounts.length ? accounts.reduce((s, p) => s + p.amount, 0) : sum(historical, 'income') - sum(historical, 'expense')
   const categories = Object.entries(period.filter(t => t.type === 'expense').reduce<Record<string, number>>((map, t) => { map[t.category] = (map[t.category] || 0) + t.amount; return map }, {})).map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value)
   const upcoming = forecast(transactions, recurring, positions, today)
@@ -42,5 +44,5 @@ export function analyze(transactions: FinanceTransaction[], recurring: FinanceRe
     return { date, saldo: projected }
   })
   const daily = Array.from({ length: days }, (_, index) => { const date = dateKey(addDays(parseISO(start), index)); const rows = period.filter(t => t.date === date); return { date, Entradas: sum(rows, 'income'), Saídas: sum(rows, 'expense') } })
-  return { period, balance, balanceSource: accounts.length ? 'Saldo informado das contas' : 'Saldo dos lançamentos • não é saldo bancário', categories, upcoming, projection, daily, available: Math.max(0, Math.min(balance, ...projection.map(p => p.saldo))) }
+  return { period, balance, balanceSource: bankAccounts.length ? 'Saldos importados da Belvo • veja a data da coleta' : accounts.length ? 'Saldo informado das contas' : 'Saldo dos lançamentos • não é saldo bancário', categories, upcoming, projection, daily, available: Math.max(0, Math.min(balance, ...projection.map(p => p.saldo))) }
 }

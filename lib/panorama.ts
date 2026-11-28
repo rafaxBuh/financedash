@@ -118,3 +118,51 @@ export async function panoramaTools(userId: string) {
     return result.tools
   } finally { await client.close() }
 }
+
+const PANORAMA_READ_TOOLS = {
+  connections: 'list_connections',
+  accounts: 'open_finance_list_accounts',
+  transactions: 'open_finance_list_transactions',
+  bills: 'open_finance_list_bills',
+} as const
+export type PanoramaResource = keyof typeof PANORAMA_READ_TOOLS
+
+export function parsePanoramaToolResult(result: unknown): unknown {
+  if (!result || typeof result !== 'object') throw new Error('A Belvo retornou um formato não reconhecido.')
+  const payload = result as Record<string, unknown>
+  if (payload.isError === true) throw new Error('A Belvo não conseguiu consultar este recurso.')
+  if (payload.structuredContent !== undefined) return payload.structuredContent
+  if (!Array.isArray(payload.content)) throw new Error('A Belvo retornou um formato não reconhecido.')
+  const text = payload.content.filter((item): item is { type: 'text'; text: string } =>
+    item !== null && typeof item === 'object' && item.type === 'text' && typeof item.text === 'string'
+  ).map(item => item.text).join('\n').trim()
+  if (!text) throw new Error('A Belvo não retornou dados para este recurso.')
+  try { return JSON.parse(text) as unknown }
+  catch { throw new Error('A Belvo retornou um formato não reconhecido.') }
+}
+
+export async function readPanoramaResource(userId: string, resource: PanoramaResource, args: Record<string, unknown> = {}): Promise<unknown> {
+  if (!Object.prototype.hasOwnProperty.call(PANORAMA_READ_TOOLS, resource)) throw new Error('Recurso Belvo não permitido.')
+  const toolName = PANORAMA_READ_TOOLS[resource]
+  const provider = await panoramaProvider(userId)
+  if (!provider.saved.tokens) throw new Error('Autorize a Belvo primeiro.')
+  const client = new Client({ name: 'FinanceDash', version: '0.1.0' })
+  try {
+    await client.connect(new StreamableHTTPClientTransport(new URL(PANORAMA_URL), { authProvider: provider, fetch: panoramaFetch }))
+    let cursor: string | undefined
+    const seen = new Set<string>()
+    for (let page = 0; page < 25; page++) {
+      const tools = await client.listTools(cursor ? { cursor } : undefined)
+      const tool = tools.tools.find(item => item.name === toolName)
+      if (tool) {
+        if (tool.annotations?.readOnlyHint !== true || tool.annotations?.destructiveHint === true) throw new Error('O recurso Belvo não está marcado como somente leitura.')
+        const result = await client.callTool({ name: toolName, arguments: args }, undefined, { timeout: 30000 })
+        return parsePanoramaToolResult(result)
+      }
+      if (!tools.nextCursor || seen.has(tools.nextCursor)) break
+      cursor = tools.nextCursor
+      seen.add(cursor)
+    }
+    throw new Error('O recurso solicitado não está disponível nesta conexão Belvo.')
+  } finally { await client.close() }
+}

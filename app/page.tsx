@@ -6,6 +6,7 @@ import { initFinanceDB } from '@/lib/finance-db'
 import { todayKey, type FinanceTransaction, type FinanceRecurring, type Position } from '@/lib/finance'
 import FinanceDashboard from '@/components/FinanceDashboard'
 import { processDueRecurring } from '@/lib/recurring'
+import { panoramaPositions } from '@/lib/panorama-sync'
 export const dynamic = 'force-dynamic'
 export default async function DashboardPage() {
   const session = await getServerSession(authOptions)
@@ -14,7 +15,7 @@ export default async function DashboardPage() {
   await initFinanceDB()
   await processDueRecurring()
   const sql = getDB()
-  const [transactions, recurring, positions] = await Promise.all([
+  const [transactions, recurring, positions, bankPositions] = await Promise.all([
     sql`SELECT t.id, t.description, t.amount, t.type, t.category, DATE_FORMAT(t.date, '%Y-%m-%d') AS date,
       t.created_at AS "createdAt", COALESCE(p.profile, 'unassigned') AS profile
       FROM transactions t LEFT JOIN finance_profiles p ON p.record_id = t.id AND p.user_id = ${userId}
@@ -27,9 +28,10 @@ export default async function DashboardPage() {
     sql`SELECT id, name, kind, profile, amount, credit_limit AS creditLimit, payment, remaining, payoff,
       DATE_FORMAT(due_date, '%Y-%m-%d') AS "dueDate", updated_at AS "updatedAt"
       FROM finance_positions WHERE user_id = ${userId} ORDER BY updated_at DESC`,
+    panoramaPositions(userId),
   ])
   return <FinanceDashboard today={todayKey()}
     transactions={transactions.map(r => ({ ...r, amount: Number(r.amount) })) as FinanceTransaction[]}
     recurring={recurring.map(r => ({ ...r, amount: Number(r.amount) })) as FinanceRecurring[]}
-    positions={positions.map(r => ({ ...r, amount: Number(r.amount), limit: Number(r.creditLimit), payment: Number(r.payment), remaining: Number(r.remaining), payoff: r.payoff === null ? null : Number(r.payoff) })) as Position[]} />
+    positions={[...positions.map(r => ({ ...r, amount: Number(r.amount), limit: Number(r.creditLimit), payment: Number(r.payment), remaining: Number(r.remaining), payoff: r.payoff === null ? null : Number(r.payoff) })) as Position[], ...bankPositions]} />
 }

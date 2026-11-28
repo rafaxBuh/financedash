@@ -5,7 +5,7 @@ const original=mod.require.bind(mod)
 mod.require=name=>name==='server-only'?{}:name==='./db'?{initDB:async()=>{},getDB:()=>async()=>[]}:original(name)
 process.env.NEXTAUTH_SECRET='test-only-encryption-key-not-a-production-secret'
 mod._compile(ts.transpileModule(fs.readFileSync(filename,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,esModuleInterop:true}}).outputText,filename)
-const {encryptPanorama,decryptPanorama,validPanoramaState,panoramaFetch,PanoramaProvider}=mod.exports
+const {encryptPanorama,decryptPanorama,validPanoramaState,panoramaFetch,PanoramaProvider,parsePanoramaToolResult,readPanoramaResource}=mod.exports
 test('OAuth tokens are authenticated ciphertext tied to their owning user',()=>{
   const state={tokens:{access_token:'sensitive-access',refresh_token:'sensitive-refresh',token_type:'Bearer'}}
   const encrypted=encryptPanorama(state,'owner-a')
@@ -27,4 +27,37 @@ test('OAuth network requests and discovery cannot switch to unrelated origins',a
   const provider=new PanoramaProvider('owner',{})
   await assert.rejects(provider.saveDiscoveryState({authorizationServerUrl:'https://attacker.example'}),/não permitido/)
   assert.throws(()=>provider.redirectToAuthorization(new URL('https://attacker.example/authorize')),/inválido/)
+})
+test('resource reader accepts structured results and text JSON but rejects tool errors and arbitrary tool names',async()=>{
+  assert.deepEqual(parsePanoramaToolResult({structuredContent:{results:[]},content:[{type:'text',text:'ignored'}]}),{results:[]})
+  assert.deepEqual(parsePanoramaToolResult({content:[{type:'text',text:'{"results":[{"id":"account"}]}'}]}),{results:[{id:'account'}]})
+  assert.throws(()=>parsePanoramaToolResult({isError:true,structuredContent:{results:[]}}),/não conseguiu/)
+  assert.throws(()=>parsePanoramaToolResult({content:[{type:'text',text:'private error details'}]}),/formato não reconhecido/)
+  await assert.rejects(readPanoramaResource('owner','refresh_connection'),/não permitido/)
+})
+test('resource calls require an explicitly read-only tool and never invoke the mutation tool',async()=>{
+  let readOnly=false,closed=0
+  const calls=[]
+  const fixtureModule=new Module(filename,module)
+  fixtureModule.filename=filename;fixtureModule.paths=Module._nodeModulePaths(path.dirname(filename))
+  const requireOriginal=fixtureModule.require.bind(fixtureModule)
+  const encrypted=encryptPanorama({tokens:{access_token:'test-only-access',token_type:'Bearer'}},'owner')
+  fixtureModule.require=name=>{
+    if(name==='server-only')return {}
+    if(name==='./db')return {initDB:async()=>{},getDB:()=>async parts=>parts.join('').includes('SELECT encrypted_state')?[{encrypted_state:encrypted}]:[]}
+    if(name==='@modelcontextprotocol/sdk/client/index.js')return {Client:class {
+      async connect(){}
+      async listTools(){return {tools:[{name:'open_finance_list_transactions',annotations:{readOnlyHint:readOnly}},{name:'refresh_connection',annotations:{readOnlyHint:false}}]}}
+      async callTool(params){calls.push(params);return {content:[{type:'text',text:'{"results":[]}'}]}}
+      async close(){closed++}
+    }}
+    return requireOriginal(name)
+  }
+  fixtureModule._compile(ts.transpileModule(fs.readFileSync(filename,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,esModuleInterop:true}}).outputText,filename)
+  await assert.rejects(fixtureModule.exports.readPanoramaResource('owner','transactions'),/somente leitura/)
+  assert.equal(calls.length,0)
+  readOnly=true
+  assert.deepEqual(await fixtureModule.exports.readPanoramaResource('owner','transactions',{page_size:10}),{results:[]})
+  assert.deepEqual(calls,[{name:'open_finance_list_transactions',arguments:{page_size:10}}])
+  assert.equal(closed,2)
 })

@@ -45,3 +45,10 @@ test('empty data produces finite zero values and seven projection points', () =>
   assert.equal(result.balance, 0); assert.equal(result.available, 0)
   assert.equal(result.projection.length, 7); assert.equal(result.daily.length, 90)
 })
+test('bank snapshots replace manual balances and ledger totals rather than double counting them', () => {
+  const bank={...position('account',500),id:'bank',source:'belvo'}
+  const manual={...position('account',600),id:'manual'}
+  const result=analyze([tx('historical','2026-11-01',700,'income')],[],[bank,manual],today,30)
+  assert.equal(result.balance,500)
+  assert.match(result.balanceSource,/Belvo/)
+})

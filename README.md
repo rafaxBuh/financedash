@@ -34,7 +34,7 @@ A tela **Contas** usa exclusivamente a Belvo. Clique em **Conectar com a Belvo**
 
 O SDK oficial MCP executa descoberta OAuth, identificação do cliente por metadados HTTPS públicos, PKCE e renovação de tokens. A aplicação valida estado, cookie do navegador, prazo de dez minutos e emissor. Tokens e verificadores são criptografados com AES-256-GCM, vinculados ao usuário, no MySQL. Mantenha `NEXTAUTH_SECRET` estável para preservar as conexões.
 
-A autorização e a importação são etapas separadas: esta tela confirma a autorização, sem apresentar transações simuladas como reais. Os recursos disponibilizados podem ser verificados em `/api/panorama/tools`, autenticado. O adaptador REST abaixo permanece disponível para instalações com acesso comercial.
+A autorização e a importação são etapas separadas: após autorizar, use Sincronizar dados em Contas ou no painel. A importação lê contas e movimentações armazenadas na Belvo, com paginação, janela de 30/60/90 dias e identificação estável para evitar duplicação. O fluxo de caixa inclui apenas contas correntes/poupanças em BRL, sem somar compras de cartão ao pagamento de suas faturas. Saldos importados substituem saldos manuais no cálculo consolidado, com data de coleta indicada. Os recursos disponibilizados podem ser verificados em `/api/panorama/tools`, autenticado. O adaptador REST abaixo permanece disponível para instalações com acesso comercial.
 
 ### API REST opcional
 

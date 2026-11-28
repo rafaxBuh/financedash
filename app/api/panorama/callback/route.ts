@@ -10,6 +10,7 @@ export async function GET(request: NextRequest) {
     const provider = await panoramaProvider((session!.user as {id:string}).id)
     const params = request.nextUrl.searchParams, code = params.get('code'), issuer = params.get('iss')
     if (params.has('error')) status = 'cancelled'
+    else if (!provider.saved.tokens && provider.saved.started && Date.now() - provider.saved.started > 10 * 60 * 1000) status = 'expired'
     else if (code && (!issuer || issuer.replace(/\/$/,'') === 'https://auth.panorama.belvo.com') && validPanoramaState(provider.saved.nonce,params.get('state'),request.cookies.get('panorama_oauth')?.value,provider.saved.started)) {
       await completePanorama(provider,code); status = 'connected'
     }
