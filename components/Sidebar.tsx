@@ -8,7 +8,7 @@ import Image from 'next/image'
 import { useEffect, useState } from 'react'
 
 const navItems = [
-  { href: '/', label: 'Dashboard', icon: LayoutDashboard },
+  { href: '/', label: 'Visão financeira', icon: LayoutDashboard },
   { href: '/transacoes', label: 'Transações', icon: ArrowLeftRight },
   { href: '/recorrentes', label: 'Recorrentes', icon: RefreshCw },
   { href: '/metas', label: 'Metas', icon: Target },

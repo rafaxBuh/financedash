@@ -11,7 +11,11 @@ export async function middleware(req: NextRequest) {
     pathname.startsWith('/api/auth') ||
     pathname.startsWith('/api/register') ||
     pathname.startsWith('/api/webhooks') ||
+    (pathname === '/demonstracao' && process.env.NODE_ENV === 'development') ||
     pathname.startsWith('/_next') ||
+    pathname.startsWith('/icons/') ||
+    pathname === '/sw.js' ||
+    pathname === '/manifest.webmanifest' ||
     pathname === '/favicon.ico'
   ) {
     return NextResponse.next()
