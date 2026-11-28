@@ -9,7 +9,7 @@ import { useEffect, useState } from 'react'
 
 const navItems = [
   { href: '/', label: 'Visão financeira', icon: LayoutDashboard },
-  { href: '/transacoes', label: 'Transações', icon: ArrowLeftRight },
+  { href: '/transacoes', label: 'Extrato', icon: ArrowLeftRight },
   { href: '/recorrentes', label: 'Recorrentes', icon: RefreshCw },
   { href: '/metas', label: 'Metas', icon: Target },
   { href: '/categorias', label: 'Categorias', icon: Tag },
@@ -86,7 +86,7 @@ export default function Sidebar() {
               className="flex items-center gap-3 w-full px-4 py-3 text-accent hover:bg-accent/10 rounded-xl text-sm font-semibold transition-all border border-accent/20 hover:border-accent/40"
             >
               <Download className="w-5 h-5 flex-shrink-0" />
-              Instalar app
+              Instalar aplicativo
             </button>
           )}
           <button
@@ -110,7 +110,7 @@ export default function Sidebar() {
             <button
               onClick={handleInstall}
               className="text-accent hover:text-accent/80 transition-colors p-2"
-              aria-label="Instalar app"
+              aria-label="Instalar aplicativo"
             >
               <Download className="w-5 h-5" />
             </button>

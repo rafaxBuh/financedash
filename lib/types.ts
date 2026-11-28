@@ -12,7 +12,7 @@ export type ExpenseCategory =
 
 export type IncomeCategory =
   | 'Salário'
-  | 'Freelance'
+  | 'Trabalho autônomo'
   | 'Investimentos'
   | 'Outros'
 
@@ -26,6 +26,10 @@ export interface Transaction {
   category: Category
   date: string // ISO date string YYYY-MM-DD
   createdAt: string // ISO datetime
+  accountId?: string | null
+  accountName?: string | null
+  automaticCategory?: string | null
+  categoryEdited?: boolean
 }
 
 export interface MonthlyData {
@@ -53,7 +57,7 @@ export const EXPENSE_CATEGORIES: ExpenseCategory[] = [
 
 export const INCOME_CATEGORIES: IncomeCategory[] = [
   'Salário',
-  'Freelance',
+  'Trabalho autônomo',
   'Investimentos',
   'Outros',
 ]
@@ -91,6 +95,6 @@ export const CATEGORY_COLORS: Record<string, string> = {
   Compras: '#ec4899',
   Outros: '#64748b',
   Salário: '#22c55e',
-  Freelance: '#3b82f6',
+  'Trabalho autônomo': '#3b82f6',
   Investimentos: '#a855f7',
 }

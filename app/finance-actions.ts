@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { authOptions } from '@/lib/auth'
 import { getDB } from '@/lib/db'
 import { initFinanceDB } from '@/lib/finance-db'
+import { initPanoramaImport } from '@/lib/panorama-sync'
 async function user() {
   const session = await getServerSession(authOptions)
   if (!session?.user) throw new Error('Entre novamente para continuar.')
@@ -40,4 +41,16 @@ export async function classifyRecord(id: string, value: string) {
   if (!owned.length) throw new Error('Lançamento não encontrado.')
   await sql`INSERT INTO finance_profiles (user_id, record_id, profile) VALUES (${uid}, ${id}, ${profile}) ON DUPLICATE KEY UPDATE profile = VALUES(profile)`
   revalidatePath('/')
+}
+export async function classifyBankAccount(accountId:string,value:string) {
+  const uid=await user()
+  const profile=profileSchema.parse(value)
+  await initPanoramaImport()
+  const sql=getDB()
+  const owned=await sql`SELECT a.account_id FROM panorama_accounts a JOIN panorama_imports i
+    ON i.user_id=a.user_id AND i.snapshot_id=a.snapshot_id WHERE a.user_id=${uid} AND a.account_id=${accountId}`
+  if(!owned.length)throw Error('Conta não encontrada.')
+  await sql`INSERT INTO panorama_account_settings(user_id,account_id,profile) VALUES(${uid},${accountId},${profile})
+    ON DUPLICATE KEY UPDATE profile=VALUES(profile)`
+  revalidatePath('/');revalidatePath('/contas');revalidatePath('/transacoes')
 }

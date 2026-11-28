@@ -6,6 +6,7 @@ import { initFinanceDB } from './finance-db'
 import { withPanoramaReader, type PanoramaResource } from './panorama'
 import { parsePanoramaPage, normalizePanoramaTransaction, normalizePanoramaAccount, isCashAccount } from './panorama-data'
 import { dateKey, todayKey, type Profile, type Position } from './finance'
+import { categorizeStatement, statementCategoryOptions } from './statement-categories'
 
 let initialization: Promise<void> | undefined
 export function initPanoramaImport() {
@@ -25,6 +26,23 @@ export function initPanoramaImport() {
       date_from DATE NOT NULL, date_to DATE NOT NULL,
       FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
+    await sql`CREATE TABLE IF NOT EXISTS panorama_transaction_details (
+      user_id VARCHAR(191) NOT NULL, transaction_id VARCHAR(191) NOT NULL,
+      account_id VARCHAR(191) NOT NULL, account_name VARCHAR(200) NOT NULL,
+      source_category VARCHAR(200), automatic_category VARCHAR(100) NOT NULL,
+      category_override VARCHAR(100), PRIMARY KEY(user_id,transaction_id),
+      INDEX panorama_transaction_account(user_id,account_id),
+      FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
+    await sql`CREATE TABLE IF NOT EXISTS panorama_account_settings (
+      user_id VARCHAR(191) NOT NULL, account_id VARCHAR(191) NOT NULL,
+      profile ENUM('PF','PJ','unassigned') NOT NULL DEFAULT 'unassigned',
+      PRIMARY KEY(user_id,account_id), FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
+    for(const type of ['income','expense'] as const)for(const name of statementCategoryOptions(type)) {
+      const id=`statement-${type}-${createHash('sha256').update(name).digest('hex').slice(0,24)}`
+      await sql`INSERT INTO categories(id,name,type) VALUES(${id},${name},${type}) ON DUPLICATE KEY UPDATE id=id`
+    }
   })().catch(error=>{initialization=undefined;throw error})
   return initialization
 }
@@ -64,11 +82,15 @@ export async function syncPanorama(userId:string,profile:Profile,days:30|60|90) 
   const accounts=accountData.records.map(normalizePanoramaAccount).filter((row):row is NonNullable<typeof row>=>row!==null)
   if(accountData.records.length && !accounts.length)throw Error('O formato das contas precisa ser verificado antes da importação.')
   const currencies=Object.fromEntries(accounts.map(a=>[a.id,a.currency]))
-  const transactions=transactionData.records.map(row=>normalizePanoramaTransaction(row,currencies)).filter((row):row is NonNullable<typeof row>=>row!==null)
+  const transactions=transactionData.records.map(row=>{
+    const tx=normalizePanoramaTransaction(row,currencies)
+    return tx?{...tx,sourceCategory:[row.category,row.subcategory].filter(v=>typeof v==='string').join(' > ').slice(0,200),category:categorizeStatement([row.category,row.subcategory],tx.description,tx.type)}:null
+  }).filter((row):row is NonNullable<typeof row>=>row!==null)
   if(transactionData.records.length && !transactions.length) throw Error('O formato das movimentações precisa ser verificado antes da importação.')
   const sql=getDB()
   const snapshotId=randomUUID()
   const cashIds=new Set(accounts.filter(account=>account.currency==='BRL' && ['CHECKING_ACCOUNT','SAVINGS_ACCOUNT'].includes(account.category)).map(account=>account.id))
+  const accountNames=new Map(accounts.map(account=>[account.id,account.name]))
   let imported=0,skipped=transactionData.records.length-transactions.length
   stage='save_transactions'
   for(const tx of transactions) {
@@ -80,9 +102,14 @@ export async function syncPanorama(userId:string,profile:Profile,days:30|60|90) 
       VALUES(${id},${userId},${tx.description.slice(0,200)},${tx.amount},${tx.type},${tx.category.slice(0,100)},${tx.date})
       ON DUPLICATE KEY UPDATE id=id`
     if(result.affectedRows===1)imported++
+    await sql`INSERT INTO panorama_transaction_details(user_id,transaction_id,account_id,account_name,source_category,automatic_category)
+      VALUES(${userId},${id},${tx.accountId},${accountNames.get(tx.accountId) || 'Conta bancária'},${tx.sourceCategory},${tx.category})
+      ON DUPLICATE KEY UPDATE account_id=VALUES(account_id),account_name=VALUES(account_name),source_category=VALUES(source_category),automatic_category=VALUES(automatic_category)`
     await sql`INSERT INTO finance_profiles(user_id,record_id,profile) VALUES(${userId},${id},${profile})
       ON DUPLICATE KEY UPDATE profile=profile`
   }
+  await sql`UPDATE transactions t JOIN panorama_transaction_details d ON d.transaction_id=t.id AND d.user_id=t.user_id
+    SET t.category=COALESCE(d.category_override,d.automatic_category) WHERE t.user_id=${userId}`
   stage='save_accounts'
   for(const account of accounts) {
     if(account.id.length>191 || (account.balance!==null && Math.abs(account.balance)>999999999999.99))continue
@@ -107,7 +134,9 @@ export async function panoramaImportStatus(userId:string) {
   const sql=getDB()
   const [imports,accounts]=await Promise.all([
     sql`SELECT last_imported_at AS lastImportedAt,source_synced_at AS sourceSyncedAt,imported_count AS importedCount,skipped_count AS skippedCount FROM panorama_imports WHERE user_id=${userId}`,
-    sql`SELECT a.account_id AS id,a.name,a.category,a.currency,a.balance,a.profile,a.collected_at AS collectedAt,a.imported_at AS importedAt FROM panorama_accounts a JOIN panorama_imports i ON i.user_id=a.user_id AND i.snapshot_id=a.snapshot_id WHERE a.user_id=${userId}`,
+    sql`SELECT a.account_id AS id,a.name,a.category,a.currency,a.balance,COALESCE(s.profile,a.profile) AS profile,a.collected_at AS collectedAt,a.imported_at AS importedAt
+      FROM panorama_accounts a JOIN panorama_imports i ON i.user_id=a.user_id AND i.snapshot_id=a.snapshot_id
+      LEFT JOIN panorama_account_settings s ON s.user_id=a.user_id AND s.account_id=a.account_id WHERE a.user_id=${userId}`,
   ])
   return {lastImport:imports[0] || null,accounts:accounts.map(row=>({id:String(row.id),name:String(row.name),category:String(row.category),currency:String(row.currency),profile:String(row.profile),collectedAt:row.collectedAt as string|null,importedAt:String(row.importedAt),balance:row.balance===null?null:Number(row.balance)}))}
 }

@@ -1,93 +1,34 @@
 'use client'
 
 import { Trash2 } from 'lucide-react'
-import { Transaction } from '@/lib/types'
+import type { Transaction } from '@/lib/types'
 import { formatCurrency, formatShortDate } from '@/lib/utils'
 
 interface Props {
   transactions: Transaction[]
-  onDelete?: (id: string) => void
+  onDelete?: (id: string) => void | Promise<void>
+  onCategorize?: (id: string, category: string | null) => void | Promise<void>
+  categories?: { name: string; type: string }[]
+  savingId?: string | null
   limit?: number
   showFilters?: boolean
 }
 
-const categoryIcons: Record<string, string> = {
-  Alimentação: '🍽️',
-  Transporte: '🚗',
-  Saúde: '❤️',
-  Lazer: '🎮',
-  Moradia: '🏠',
-  Educação: '📚',
-  Compras: '🛍️',
-  Outros: '📦',
-  Salário: '💼',
-  Freelance: '💻',
-  Investimentos: '📈',
-}
+const automaticValue = '__automatic__'
 
-export default function TransactionList({
-  transactions,
-  onDelete,
-  limit,
-}: Props) {
+export default function TransactionList({ transactions, onDelete, onCategorize, categories = [], savingId = null, limit }: Props) {
   const displayed = limit ? transactions.slice(0, limit) : transactions
+  if (!displayed.length) return <p className="text-center py-12 text-text-muted text-sm">Nenhuma movimentação encontrada.</p>
 
-  if (displayed.length === 0) {
-    return (
-      <div className="text-center py-16 text-text-muted">
-        <p className="text-5xl mb-4 opacity-50">📭</p>
-        <p className="text-sm font-medium">Nenhuma transação encontrada</p>
-      </div>
-    )
-  }
-
-  return (
-    <div className="space-y-3">
-      {displayed.map((t, i) => (
-        <div
-          key={t.id}
-          className="flex items-center gap-4 p-4 glass-panel rounded-2xl hover:-translate-y-0.5 hover:scale-[1.01] hover:shadow-[0_8px_24px_rgba(255,90,0,0.08)] transition-all duration-300 group"
-          style={{ animation: `fade-up 0.5s ${i * 0.05}s cubic-bezier(0.25, 1, 0.5, 1) both` }}
-        >
-          {/* Icon */}
-          <div className="w-12 h-12 rounded-xl bg-surface-2 flex items-center justify-center text-xl flex-shrink-0 border border-glass-border group-hover:border-accent/20 transition-colors">
-            {categoryIcons[t.category] ?? '💸'}
-          </div>
-
-          {/* Info */}
-          <div className="flex-1 min-w-0">
-            <p className="text-white text-base font-semibold truncate group-hover:text-accent transition-colors">
-              {t.description}
-            </p>
-            <p className="text-text-muted text-xs mt-1 font-medium tracking-wide uppercase">
-              {t.category} · {formatShortDate(t.date)}
-            </p>
-          </div>
-
-          {/* Amount */}
-          <div className="flex items-center gap-4 flex-shrink-0">
-            <span
-              className={`text-base font-bold tracking-tight ${
-                t.type === 'income' ? 'text-success' : 'text-danger'
-              }`}
-            >
-              {t.type === 'income' ? '+' : '-'}
-              {formatCurrency(t.amount)}
-            </span>
-
-            {onDelete && (
-              <button
-                onClick={() => onDelete(t.id)}
-                className="opacity-0 group-hover:opacity-100 transition-all duration-300 p-2.5 bg-danger/10 border border-transparent hover:border-danger/30 rounded-xl text-danger hover:shadow-[0_0_12px_rgba(255,51,51,0.3)]"
-                aria-label="Excluir transação"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-            )}
-          </div>
-        </div>
-      ))}
-    </div>
-  )
+  return <div className="divide-y divide-white/10">
+    {displayed.map(transaction => {
+      const automatic = Boolean(transaction.automaticCategory)
+      const categoryOptions = Array.from(new Set([transaction.category, ...categories.filter(row => row.type === transaction.type).map(row => row.name)])).sort((a, b) => a.localeCompare(b, 'pt-BR'))
+      return <article key={transaction.id} aria-label={`Movimentação: ${transaction.description}`} className="py-4 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 sm:grid-cols-[minmax(0,1fr)_minmax(10rem,13rem)_auto] sm:items-center">
+        <div className="min-w-0"><p className="text-white font-medium break-words">{transaction.description}</p><p className="text-text-muted text-xs mt-1 break-words">{formatShortDate(transaction.date)} · {transaction.accountName || 'Sem conta vinculada'}{!onCategorize ? ` · ${transaction.category}` : ''}</p></div>
+        <div className="text-right sm:col-start-3 sm:row-start-1"><span className={`font-semibold whitespace-nowrap ${transaction.type === 'income' ? 'text-success' : 'text-danger'}`}>{transaction.type === 'income' ? '+' : '−'} {formatCurrency(transaction.amount)}</span>{onDelete && <button onClick={() => { void onDelete(transaction.id) }} disabled={Boolean(savingId)} aria-label={`Excluir ${transaction.description}`} className="inline-flex items-center justify-center w-11 h-11 ml-1 rounded-lg text-text-muted hover:text-danger hover:bg-danger/10 disabled:opacity-40 align-middle"><Trash2 size={17}/></button>}</div>
+        {onCategorize && <div className="col-span-2 sm:col-span-1 sm:col-start-2 sm:row-start-1"><select aria-label={`Categoria de ${transaction.description}`} disabled={Boolean(savingId)} value={automatic && !transaction.categoryEdited ? automaticValue : transaction.category} onChange={event => { void onCategorize(transaction.id, event.target.value === automaticValue ? null : event.target.value) }} className="w-full bg-surface-2 border border-border rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-accent disabled:opacity-50">{automatic && <option value={automaticValue}>Automática · {transaction.automaticCategory}</option>}{categoryOptions.map(category => <option key={category} value={category}>{category}</option>)}</select>{savingId === transaction.id && <span className="text-xs text-text-muted mt-1 block">Salvando…</span>}</div>}
+      </article>
+    })}
+  </div>
 }
-

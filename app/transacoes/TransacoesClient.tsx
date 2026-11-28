@@ -1,157 +1,138 @@
 'use client'
 
-import { useState, useMemo } from 'react'
-import { Search, SlidersHorizontal } from 'lucide-react'
-import { Transaction, TransactionType, Category } from '@/lib/types'
-import { createTransaction, removeTransaction } from './actions'
-import {
-  sortTransactionsByDate,
-  getAvailableMonths,
-  formatMonthLabel,
-  formatCurrency,
-  getTotalIncome,
-  getTotalExpenses,
-} from '@/lib/utils'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { Search } from 'lucide-react'
+import type { Transaction, TransactionType } from '@/lib/types'
+import { categorizeTransaction, createTransaction, removeTransaction } from './actions'
+import { sortTransactionsByDate, getAvailableMonths, formatMonthLabel, formatCurrency, getTotalIncome, getTotalExpenses } from '@/lib/utils'
 import TransactionForm from '@/components/TransactionForm'
 import TransactionList from '@/components/TransactionList'
-
-type SortOrder = 'desc' | 'asc'
 
 interface Props {
   initialTransactions: Transaction[]
   initialCategories: { id: string; name: string; type: string }[]
 }
 
-export default function TransacoesClient({ initialTransactions, initialCategories }: Props) {
-  const [transactions, setTransactions] = useState<Transaction[]>(initialTransactions)
+const controlClass = 'min-w-0 w-full bg-surface-2 border border-border rounded-lg px-3 py-2.5 text-text-primary text-sm focus:outline-none focus:ring-2 focus:ring-accent'
+const searchKey = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR')
+type CategoryEdit = Pick<Transaction, 'category' | 'categoryEdited'>
 
+export default function TransacoesClient({ initialTransactions, initialCategories }: Props) {
+  const router = useRouter()
+  const [transactions, setTransactions] = useState(initialTransactions)
   const [search, setSearch] = useState('')
+  const [filterAccount, setFilterAccount] = useState('all')
   const [filterType, setFilterType] = useState<TransactionType | 'all'>('all')
-  const [filterCategory, setFilterCategory] = useState<Category | 'all'>('all')
-  const [filterMonth, setFilterMonth] = useState<string>('all')
-  const [sortOrder, setSortOrder] = useState<SortOrder>('desc')
+  const [filterCategory, setFilterCategory] = useState('all')
+  const [filterMonth, setFilterMonth] = useState('all')
+  const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc')
+  const [visibleCount, setVisibleCount] = useState(50)
+  const [savingId, setSavingId] = useState<string | null>(null)
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+  const localEdits = useRef(new Map<string, CategoryEdit>())
+  const removedIds = useRef(new Set<string>())
+
+  useEffect(() => {
+    const accountId = new URLSearchParams(window.location.search).get('conta')
+    if (accountId) setFilterAccount(accountId)
+  }, [])
+  useEffect(() => {
+    setTransactions(initialTransactions.filter(row => !removedIds.current.has(row.id)).map(row => {
+      const edit = localEdits.current.get(row.id)
+      if (edit && row.category === edit.category && Boolean(row.categoryEdited) === Boolean(edit.categoryEdited)) localEdits.current.delete(row.id)
+      return edit ? { ...row, ...edit } : row
+    }))
+    for (const id of removedIds.current) if (!initialTransactions.some(row => row.id === id)) removedIds.current.delete(id)
+  }, [initialTransactions])
+  useEffect(() => { setVisibleCount(50) }, [search, filterAccount, filterType, filterCategory, filterMonth, sortOrder])
 
   async function handleAdd(data: Omit<Transaction, 'id' | 'createdAt'>) {
-    const newTransaction = await createTransaction(data)
-    setTransactions((prev) => [newTransaction, ...prev])
-  }
-
-  async function handleDelete(id: string) {
-    await removeTransaction(id)
-    setTransactions((prev) => prev.filter((t) => t.id !== id))
-  }
-
-  const availableMonths = useMemo(() => getAvailableMonths(transactions), [transactions])
-
-  const allCategories = useMemo(() => {
-    if (filterType === 'income') return initialCategories.filter((c) => c.type === 'income').map((c) => c.name)
-    if (filterType === 'expense') return initialCategories.filter((c) => c.type === 'expense').map((c) => c.name)
-    return initialCategories.map((c) => c.name)
-  }, [filterType, initialCategories])
-
-  const filtered = useMemo(() => {
-    let result = [...transactions]
-
-    if (search.trim()) {
-      const q = search.toLowerCase()
-      result = result.filter(
-        (t) => t.description.toLowerCase().includes(q) || t.category.toLowerCase().includes(q)
-      )
+    setError(''); setMessage('')
+    try {
+      const added = await createTransaction(data)
+      setTransactions(previous => [added, ...previous.filter(row => row.id !== added.id)])
+      setMessage('Lançamento adicionado.')
+      router.refresh()
+    } catch {
+      setError('Não foi possível adicionar o lançamento.')
+      throw new Error('Não foi possível adicionar o lançamento.')
     }
-    if (filterType !== 'all') result = result.filter((t) => t.type === filterType)
-    if (filterCategory !== 'all') result = result.filter((t) => t.category === filterCategory)
-    if (filterMonth !== 'all') result = result.filter((t) => t.date.startsWith(filterMonth))
+  }
+  async function handleDelete(id: string) {
+    if (savingId) return
+    setSavingId(id); setError(''); setMessage('')
+    try {
+      await removeTransaction(id)
+      removedIds.current.add(id)
+      localEdits.current.delete(id)
+      setTransactions(previous => previous.filter(row => row.id !== id))
+      setMessage('Lançamento excluído.')
+      router.refresh()
+    } catch { setError('Não foi possível excluir o lançamento.') }
+    finally { setSavingId(null) }
+  }
+  async function handleCategorize(id: string, category: string | null) {
+    if (savingId) return
+    const previous = transactions.find(row => row.id === id)
+    if (!previous) return
+    const value = category ?? previous.automaticCategory
+    if (!value) return
+    const edit = { category: value, categoryEdited: category !== null }
+    localEdits.current.set(id, edit)
+    setTransactions(rows => rows.map(row => row.id === id ? { ...row, ...edit } : row))
+    setSavingId(id); setError(''); setMessage('')
+    try {
+      const saved = await categorizeTransaction(id, category)
+      localEdits.current.set(id, saved)
+      setTransactions(rows => rows.map(row => row.id === id ? { ...row, ...saved } : row))
+      setMessage(category === null ? 'Categoria automática restaurada.' : 'Categoria salva.')
+      router.refresh()
+    } catch {
+      localEdits.current.delete(id)
+      setTransactions(rows => rows.map(row => row.id === id ? previous : row))
+      setError('Não foi possível salvar a categoria. Tente novamente.')
+    } finally { setSavingId(null) }
+  }
 
-    result = sortTransactionsByDate(result)
-    if (sortOrder === 'asc') result.reverse()
+  const accounts = useMemo(() => {
+    const names = new Map<string, string>()
+    transactions.forEach(row => { if (row.accountId) names.set(row.accountId, row.accountName || 'Conta bancária') })
+    if (filterAccount !== 'all' && filterAccount !== 'manual' && !names.has(filterAccount)) names.set(filterAccount, 'Conta sem lançamentos')
+    return Array.from(names, ([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+  }, [transactions, filterAccount])
+  const availableMonths = useMemo(() => getAvailableMonths(transactions), [transactions])
+  const allCategories = useMemo(() => Array.from(new Set([
+    ...initialCategories.filter(row => filterType === 'all' || row.type === filterType).map(row => row.name),
+    ...transactions.filter(row => filterType === 'all' || row.type === filterType).map(row => row.category),
+  ])).sort((a, b) => a.localeCompare(b, 'pt-BR')), [filterType, initialCategories, transactions])
+  const filtered = useMemo(() => {
+    const query = searchKey(search.trim())
+    const rows = transactions.filter(row =>
+      (!query || searchKey(`${row.description} ${row.category} ${row.accountName || ''}`).includes(query)) &&
+      (filterAccount === 'all' || (filterAccount === 'manual' ? !row.accountId : row.accountId === filterAccount)) &&
+      (filterType === 'all' || row.type === filterType) &&
+      (filterCategory === 'all' || row.category === filterCategory) &&
+      (filterMonth === 'all' || row.date.startsWith(filterMonth))
+    )
+    const sorted = sortTransactionsByDate(rows)
+    return sortOrder === 'asc' ? sorted.reverse() : sorted
+  }, [transactions, search, filterAccount, filterType, filterCategory, filterMonth, sortOrder])
 
-    return result
-  }, [transactions, search, filterType, filterCategory, filterMonth, sortOrder])
-
-  const filteredIncome = getTotalIncome(filtered)
-  const filteredExpenses = getTotalExpenses(filtered)
-
-  return (
-    <div className="p-6 lg:p-8 space-y-6">
-      <div className="flex items-start justify-between gap-4 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-bold text-text-primary">Transações</h1>
-          <p className="text-text-muted text-sm mt-1">
-            {transactions.length} transaç{transactions.length !== 1 ? 'ões' : 'ão'} no total
-          </p>
-        </div>
-        <TransactionForm onAdd={handleAdd} categories={initialCategories} />
-      </div>
-
-      <div className="bg-surface border border-border rounded-xl p-4 space-y-4">
-        <div className="flex items-center gap-2 text-text-secondary text-sm">
-          <SlidersHorizontal className="w-4 h-4" />
-          <span className="font-medium">Filtros</span>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-text-muted" />
-            <input
-              type="text"
-              placeholder="Buscar..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full bg-surface-2 border border-border rounded-lg pl-8 pr-3 py-2 text-text-primary text-sm placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent"
-            />
-          </div>
-
-          <select
-            value={filterType}
-            onChange={(e) => { setFilterType(e.target.value as TransactionType | 'all'); setFilterCategory('all') }}
-            className="bg-surface-2 border border-border rounded-lg px-3 py-2 text-text-primary text-sm focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent"
-          >
-            <option value="all">Todos os tipos</option>
-            <option value="income">Receitas</option>
-            <option value="expense">Despesas</option>
-          </select>
-
-          <select
-            value={filterCategory}
-            onChange={(e) => setFilterCategory(e.target.value as Category | 'all')}
-            className="bg-surface-2 border border-border rounded-lg px-3 py-2 text-text-primary text-sm focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent"
-          >
-            <option value="all">Todas as categorias</option>
-            {allCategories.map((c) => <option key={c} value={c}>{c}</option>)}
-          </select>
-
-          <select
-            value={filterMonth}
-            onChange={(e) => setFilterMonth(e.target.value)}
-            className="bg-surface-2 border border-border rounded-lg px-3 py-2 text-text-primary text-sm focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent"
-          >
-            <option value="all">Todos os meses</option>
-            {availableMonths.map((m) => <option key={m} value={m}>{formatMonthLabel(m)}</option>)}
-          </select>
-        </div>
-      </div>
-
-      {filtered.length > 0 && (
-        <div className="flex items-center justify-between flex-wrap gap-3">
-          <p className="text-text-muted text-sm">
-            {filtered.length} resultado{filtered.length !== 1 ? 's' : ''}
-          </p>
-          <div className="flex items-center gap-4 text-sm">
-            <span className="text-success font-medium">+ {formatCurrency(filteredIncome)}</span>
-            <span className="text-danger font-medium">- {formatCurrency(filteredExpenses)}</span>
-            <button
-              onClick={() => setSortOrder((s) => (s === 'desc' ? 'asc' : 'desc'))}
-              className="text-text-muted hover:text-text-primary text-xs border border-border rounded-lg px-3 py-1.5 hover:bg-surface-2 transition-colors"
-            >
-              Data: {sortOrder === 'desc' ? 'Mais recente' : 'Mais antiga'}
-            </button>
-          </div>
-        </div>
-      )}
-
-      <div className="bg-surface border border-border rounded-xl p-5">
-        <TransactionList transactions={filtered} onDelete={handleDelete} />
-      </div>
+  return <div className="p-4 sm:p-6 lg:p-8 space-y-5 max-w-7xl mx-auto">
+    <header className="flex items-center justify-between gap-4 flex-wrap"><h1 className="text-2xl font-bold">Extrato</h1><TransactionForm onAdd={handleAdd} categories={initialCategories}/></header>
+    <div className="bg-surface border border-border rounded-xl p-4 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3">
+      <div className="relative"><Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text-muted"/><input aria-label="Buscar no extrato" placeholder="Buscar no extrato" value={search} onChange={event => setSearch(event.target.value)} className={`${controlClass} pl-9`}/></div>
+      <select aria-label="Conta" value={filterAccount} onChange={event => setFilterAccount(event.target.value)} className={controlClass}><option value="all">Todas as contas</option>{accounts.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}{transactions.some(row => !row.accountId) && <option value="manual">Sem conta vinculada</option>}</select>
+      <select aria-label="Tipo" value={filterType} onChange={event => { setFilterType(event.target.value as TransactionType | 'all'); setFilterCategory('all') }} className={controlClass}><option value="all">Entradas e saídas</option><option value="income">Entradas</option><option value="expense">Saídas</option></select>
+      <select aria-label="Categoria" value={filterCategory} onChange={event => setFilterCategory(event.target.value)} className={controlClass}><option value="all">Todas as categorias</option>{allCategories.map(category => <option key={category} value={category}>{category}</option>)}</select>
+      <select aria-label="Mês" value={filterMonth} onChange={event => setFilterMonth(event.target.value)} className={controlClass}><option value="all">Todos os meses</option>{availableMonths.map(month => <option key={month} value={month}>{formatMonthLabel(month)}</option>)}</select>
     </div>
-  )
+    {error && <p role="alert" className="text-danger bg-danger/10 border border-danger/20 rounded-lg px-4 py-3 text-sm">{error}</p>}
+    {message && <p role="status" className="text-success text-sm">{message}</p>}
+    <div className="flex flex-wrap items-center justify-between gap-3 text-sm"><span className="text-text-muted">{filtered.length} lançamento{filtered.length === 1 ? '' : 's'}</span><div className="flex flex-wrap items-center gap-4"><span className="text-success font-medium">+ {formatCurrency(getTotalIncome(filtered))}</span><span className="text-danger font-medium">− {formatCurrency(getTotalExpenses(filtered))}</span><button onClick={() => setSortOrder(value => value === 'desc' ? 'asc' : 'desc')} className="text-text-secondary border border-border rounded-lg px-3 py-2.5 hover:bg-surface-2">{sortOrder === 'desc' ? 'Mais recentes' : 'Mais antigos'}</button></div></div>
+    <section aria-label="Movimentações" className="bg-surface border border-border rounded-xl px-3 sm:px-5"><TransactionList transactions={filtered.slice(0, visibleCount)} onDelete={handleDelete} onCategorize={handleCategorize} categories={initialCategories} savingId={savingId}/></section>
+    {filtered.length > visibleCount && <div className="text-center"><button onClick={() => setVisibleCount(value => value + 50)} className="border border-border rounded-lg px-5 py-3 text-sm hover:bg-surface-2">Mostrar mais {Math.min(50, filtered.length - visibleCount)}</button></div>}
+  </div>
 }

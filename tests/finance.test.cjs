@@ -50,5 +50,5 @@ test('bank snapshots replace manual balances and ledger totals rather than doubl
   const manual={...position('account',600),id:'manual'}
   const result=analyze([tx('historical','2026-11-01',700,'income')],[],[bank,manual],today,30)
   assert.equal(result.balance,500)
-  assert.match(result.balanceSource,/Belvo/)
+  assert.match(result.balanceSource,/bancário/)
 })

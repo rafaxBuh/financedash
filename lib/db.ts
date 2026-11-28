@@ -60,7 +60,7 @@ async function initialize() {
     end_date DATE, active BOOLEAN NOT NULL DEFAULT TRUE, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
-  for (const [type, names] of Object.entries({ expense: ['Alimentação','Transporte','Saúde','Lazer','Moradia','Educação','Compras','Outros'], income: ['Salário','Freelance','Investimentos','Outros'] })) {
+  for (const [type, names] of Object.entries({ expense: ['Alimentação','Transporte','Saúde','Lazer','Moradia','Educação','Compras','Outros'], income: ['Salário','Trabalho autônomo','Investimentos','Outros'] })) {
     for (const name of names) {
       const id = `${type}-${name.toLowerCase().replace(/\s/g, '-')}`
       await sql`INSERT INTO categories (id,name,type) VALUES (${id},${name},${type}) ON DUPLICATE KEY UPDATE id=id`

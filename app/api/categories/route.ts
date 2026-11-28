@@ -10,7 +10,7 @@ export async function GET() {
   try {
     await initDB()
     const sql = getDB()
-    const rows = await sql`SELECT id, name, type FROM categories ORDER BY type, name`
+    const rows = await sql`SELECT id, name, type FROM categories WHERE name<>'Freelance' ORDER BY type, name`
     return NextResponse.json(rows)
   } catch {
     return NextResponse.json({ error: 'Erro interno' }, { status: 500 })

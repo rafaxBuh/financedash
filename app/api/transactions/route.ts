@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getDB, initDB } from '@/lib/db'
 import { requireSession } from '@/lib/api-auth'
 import { transactionSchema, safeId } from '@/lib/validate'
+import { initPanoramaImport } from '@/lib/panorama-sync'
 
 export async function GET() {
   const { session, error } = await requireSession()
@@ -10,18 +11,20 @@ export async function GET() {
 
   try {
     await initDB()
+    await initPanoramaImport()
     const sql = getDB()
 
     const rows = await sql`
-      SELECT id, description, amount, type, category,
-             DATE_FORMAT(date, '%Y-%m-%d') AS date,
-             created_at AS "createdAt"
-      FROM transactions
-      WHERE deleted = FALSE AND user_id = ${userId}
-      ORDER BY date DESC, created_at DESC
+      SELECT t.id,t.description,t.amount,t.type,t.category,
+             DATE_FORMAT(t.date, '%Y-%m-%d') AS date,t.created_at AS createdAt,
+             d.account_id AS accountId,d.account_name AS accountName,
+             d.automatic_category AS automaticCategory,d.category_override IS NOT NULL AS categoryEdited
+      FROM transactions t LEFT JOIN panorama_transaction_details d ON d.transaction_id=t.id AND d.user_id=t.user_id
+      WHERE t.deleted = FALSE AND t.user_id = ${userId}
+      ORDER BY t.date DESC,t.created_at DESC
     `
 
-    return NextResponse.json(rows)
+    return NextResponse.json(rows.map(row=>({...row,amount:Number(row.amount),categoryEdited:Boolean(row.categoryEdited)})))
   } catch {
     return NextResponse.json({ error: 'Erro interno' }, { status: 500 })
   }

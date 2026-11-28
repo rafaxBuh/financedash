@@ -44,5 +44,5 @@ export function analyze(transactions: FinanceTransaction[], recurring: FinanceRe
     return { date, saldo: projected }
   })
   const daily = Array.from({ length: days }, (_, index) => { const date = dateKey(addDays(parseISO(start), index)); const rows = period.filter(t => t.date === date); return { date, Entradas: sum(rows, 'income'), Saídas: sum(rows, 'expense') } })
-  return { period, balance, balanceSource: bankAccounts.length ? 'Saldos importados da Belvo • veja a data da coleta' : accounts.length ? 'Saldo informado das contas' : 'Saldo dos lançamentos • não é saldo bancário', categories, upcoming, projection, daily, available: Math.max(0, Math.min(balance, ...projection.map(p => p.saldo))) }
+  return { period, balance, balanceSource: bankAccounts.length ? 'Saldo bancário na última coleta' : accounts.length ? 'Saldo informado' : 'Saldo do extrato', categories, upcoming, projection, daily, available: Math.max(0, Math.min(balance, ...projection.map(p => p.saldo))) }
 }
