@@ -4,7 +4,7 @@ import { requireSession } from '@/lib/api-auth'
 
 export async function DELETE(
   _req: NextRequest,
-  { params }: { params: { itemId: string } }
+  { params }: { params: Promise<{ itemId: string }> }
 ) {
   const { session, error } = await requireSession()
   if (error) return error
@@ -12,7 +12,7 @@ export async function DELETE(
 
   try {
     const sql = getDB()
-    const itemId = params.itemId?.trim()
+    const itemId = (await params).itemId?.trim()
     if (!itemId) return NextResponse.json({ error: 'itemId inválido' }, { status: 400 })
 
     await sql`DELETE FROM connected_accounts WHERE item_id = ${itemId} AND user_id = ${userId}`

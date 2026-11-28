@@ -4,7 +4,7 @@ import { requireSession } from '@/lib/api-auth'
 
 export async function DELETE(
   _req: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   const { session, error } = await requireSession()
   if (error) return error
@@ -12,7 +12,7 @@ export async function DELETE(
 
   try {
     const sql = getDB()
-    const id = params.id?.trim()
+    const id = (await params).id?.trim()
     if (!id) return NextResponse.json({ error: 'ID inválido' }, { status: 400 })
 
     await sql`DELETE FROM goals WHERE id = ${id} AND user_id = ${userId}`

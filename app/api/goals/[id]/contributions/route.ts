@@ -3,12 +3,12 @@ import { getDB, initDB } from '@/lib/db'
 import { requireSession } from '@/lib/api-auth'
 import { goalContributionSchema, safeId } from '@/lib/validate'
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { session, error } = await requireSession()
   if (error) return error
   const userId = (session!.user as { id: string }).id
 
-  const { id } = params
+  const { id } = await params
   if (!id) return NextResponse.json({ error: 'ID inválido' }, { status: 400 })
 
   try {
