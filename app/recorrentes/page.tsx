@@ -20,9 +20,9 @@ export default async function RecorrentesPage() {
   const [recurRows, catRows] = await Promise.all([
     sql`
       SELECT id, description, amount, type, category, frequency,
-             to_char(start_date, 'YYYY-MM-DD') AS "startDate",
-             to_char(next_date,  'YYYY-MM-DD') AS "nextDate",
-             to_char(end_date,   'YYYY-MM-DD') AS "endDate",
+             DATE_FORMAT(start_date, '%Y-%m-%d') AS "startDate",
+             DATE_FORMAT(next_date, '%Y-%m-%d') AS "nextDate",
+             DATE_FORMAT(end_date, '%Y-%m-%d') AS "endDate",
              active, created_at AS "createdAt"
       FROM recurring_transactions
       WHERE user_id = ${userId}
@@ -36,7 +36,7 @@ export default async function RecorrentesPage() {
     amount: Number(r.amount),
   })) as RecurringTransaction[]
 
-  const categories = catRows as { id: string; name: string; type: string }[]
+  const categories = catRows as unknown as { id: string; name: string; type: string }[]
 
   return <RecorrentesClient initialRecurring={recurring} initialCategories={categories} />
 }

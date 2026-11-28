@@ -41,15 +41,15 @@ export async function createRecurring(
   // next_date starts from today if start_date is in the past (prevents retroactive generation)
   const next_date = start_date < today ? today : start_date
 
-  const rows = await sql`
+  const inserted = await sql`
     INSERT INTO recurring_transactions (id, user_id, description, amount, type, category, frequency, start_date, next_date, end_date)
-    VALUES (${id}, ${userId}, ${description}, ${amount}, ${type}, ${category}, ${frequency}, ${start_date}, ${next_date}, ${end_date ?? null})
-    RETURNING id, description, amount, type, category, frequency,
-              to_char(start_date, 'YYYY-MM-DD') AS "startDate",
-              to_char(next_date,  'YYYY-MM-DD') AS "nextDate",
-              to_char(end_date,   'YYYY-MM-DD') AS "endDate",
+    VALUES (${id}, ${userId}, ${description}, ${amount}, ${type}, ${category}, ${frequency}, ${start_date}, ${next_date}, ${end_date ?? null})`
+    const rows = inserted.affectedRows ? await sql`SELECT id, description, amount, type, category, frequency,
+              DATE_FORMAT(start_date, '%Y-%m-%d') AS "startDate",
+              DATE_FORMAT(next_date, '%Y-%m-%d') AS "nextDate",
+              DATE_FORMAT(end_date, '%Y-%m-%d') AS "endDate",
               active, created_at AS "createdAt"
-  `
+   FROM recurring_transactions WHERE id = ${id}` : []
 
   revalidateAll()
   return { ...rows[0], amount: Number(rows[0].amount) } as RecurringTransaction
@@ -63,9 +63,8 @@ export async function toggleRecurring(id: string, active: boolean): Promise<void
   const result = await sql`
     UPDATE recurring_transactions SET active = ${active}
     WHERE id = ${id} AND user_id = ${userId}
-    RETURNING id
   `
-  if (result.length === 0) throw new Error('Recorrente não encontrada')
+  if (result.affectedRows === 0) throw new Error('Recorrente não encontrada')
 
   revalidateAll()
 }
@@ -76,9 +75,9 @@ export async function deleteRecurring(id: string): Promise<void> {
   const sql = getDB()
 
   const result = await sql`
-    DELETE FROM recurring_transactions WHERE id = ${id} AND user_id = ${userId} RETURNING id
+    DELETE FROM recurring_transactions WHERE id = ${id} AND user_id = ${userId}
   `
-  if (result.length === 0) throw new Error('Recorrente não encontrada')
+  if (result.affectedRows === 0) throw new Error('Recorrente não encontrada')
 
   revalidateAll()
 }

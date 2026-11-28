@@ -36,11 +36,11 @@ export async function POST(req: NextRequest) {
     const { name, type } = parsed.data
     const id = safeId()
 
-    const rows = await sql`
+    const inserted = await sql`
       INSERT INTO categories (id, name, type) VALUES (${id}, ${name}, ${type})
-      ON CONFLICT (name, type) DO NOTHING
-      RETURNING id, name, type
-    `
+      ON DUPLICATE KEY UPDATE id = id`
+    const rows = inserted.affectedRows ? await sql`SELECT id, name, type
+     FROM categories WHERE id = ${id}` : []
 
     if (rows.length === 0) {
       return NextResponse.json({ error: 'Categoria já existe' }, { status: 409 })

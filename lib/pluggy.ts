@@ -24,6 +24,9 @@ function mapCategory(pluggyCategory: string | null | undefined, type: 'income' |
 
 export async function syncItem(itemId: string): Promise<number> {
   const sql = getDB()
+  const ownership = await sql`SELECT user_id FROM connected_accounts WHERE item_id = ${itemId} AND user_id IS NOT NULL`
+  if (!ownership.length) return 0
+  const userId = ownership[0].user_id as string
   const from = format(subMonths(new Date(), 6), 'yyyy-MM-dd')
   const to = format(new Date(), 'yyyy-MM-dd')
   let imported = 0
@@ -41,8 +44,8 @@ export async function syncItem(itemId: string): Promise<number> {
       if (existing.length > 0) continue
 
       await sql`
-        INSERT INTO transactions (id, description, amount, type, category, date)
-        VALUES (${txId}, ${tx.description}, ${Math.abs(tx.amount)}, ${type}, ${category}, ${txDate})
+        INSERT INTO transactions (id, user_id, description, amount, type, category, date)
+        VALUES (${txId}, ${userId}, ${tx.description}, ${Math.abs(tx.amount)}, ${type}, ${category}, ${txDate})
       `
       imported++
     }

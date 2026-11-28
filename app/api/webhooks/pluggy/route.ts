@@ -34,7 +34,7 @@ async function handleItemCreated(itemId: string) {
   await sql`
     INSERT INTO connected_accounts (id, item_id, institution_name)
     VALUES (${id}, ${itemId}, ${institutionName})
-    ON CONFLICT (item_id) DO UPDATE SET institution_name = EXCLUDED.institution_name
+    ON DUPLICATE KEY UPDATE institution_name = VALUES(institution_name)
   `
 
   // Fire & forget — must return within 5s
@@ -48,6 +48,7 @@ async function handleItemUpdated(itemId: string) {
 export async function POST(req: NextRequest) {
   const webhookSecret = process.env.PLUGGY_WEBHOOK_SECRET
 
+  if (!webhookSecret) return NextResponse.json({ error: 'Webhook não configurado' }, { status: 503 })
   const rawBody = await req.text()
 
   // Verify signature when secret is configured

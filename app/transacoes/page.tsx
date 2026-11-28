@@ -20,7 +20,7 @@ export default async function TransacoesPage() {
   const [txRows, catRows] = await Promise.all([
     sql`
       SELECT id, description, amount, type, category,
-             to_char(date, 'YYYY-MM-DD') AS date,
+             DATE_FORMAT(date, '%Y-%m-%d') AS date,
              created_at AS "createdAt"
       FROM transactions
       WHERE deleted = FALSE AND user_id = ${userId}
@@ -34,7 +34,7 @@ export default async function TransacoesPage() {
     amount: Number(r.amount),
   })) as Transaction[]
 
-  const categories = catRows as { id: string; name: string; type: string }[]
+  const categories = catRows as unknown as { id: string; name: string; type: string }[]
 
   return <TransacoesClient initialTransactions={transactions} initialCategories={categories} />
 }

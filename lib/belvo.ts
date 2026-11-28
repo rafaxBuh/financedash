@@ -30,9 +30,9 @@ export async function syncBelvo(userId: string, email: string) {
       const id = `belvo_${userId}_${tx.id}`
       const rows = await sql`INSERT INTO transactions (id, user_id, description, amount, type, category, date)
         VALUES (${id}, ${userId}, ${tx.description || 'Movimentação Belvo'}, ${Math.abs(tx.amount)}, ${tx.type === 'INFLOW' ? 'income' : 'expense'}, ${tx.category || 'Outros'}, ${tx.value_date})
-        ON CONFLICT (id) DO NOTHING RETURNING id`
-      if (rows.length) imported++
-      await sql`INSERT INTO finance_profiles (user_id, record_id, profile) VALUES (${userId}, ${id}, ${profile}) ON CONFLICT DO NOTHING`
+        ON DUPLICATE KEY UPDATE id = id`
+      if (rows.affectedRows === 1) imported++
+      await sql`INSERT INTO finance_profiles (user_id, record_id, profile) VALUES (${userId}, ${id}, ${profile}) ON DUPLICATE KEY UPDATE profile = profile`
     }
     if (!result.next) return { imported, skipped }
     page++

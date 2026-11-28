@@ -38,6 +38,6 @@ export async function classifyRecord(id: string, value: string) {
   const sql = getDB()
   const owned = await sql`SELECT id FROM transactions WHERE id = ${id} AND user_id = ${uid} AND deleted = FALSE UNION ALL SELECT id FROM recurring_transactions WHERE id = ${id} AND user_id = ${uid}`
   if (!owned.length) throw new Error('Lançamento não encontrado.')
-  await sql`INSERT INTO finance_profiles (user_id, record_id, profile) VALUES (${uid}, ${id}, ${profile}) ON CONFLICT (user_id, record_id) DO UPDATE SET profile = EXCLUDED.profile`
+  await sql`INSERT INTO finance_profiles (user_id, record_id, profile) VALUES (${uid}, ${id}, ${profile}) ON DUPLICATE KEY UPDATE profile = VALUES(profile)`
   revalidatePath('/')
 }

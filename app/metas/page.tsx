@@ -82,13 +82,13 @@ export default async function MetasPage() {
   const [goalRows, txRows, catRows, contribRows] = await Promise.all([
     sql`
       SELECT id, name, type, target_amount AS "targetAmount",
-             category, to_char(deadline, 'YYYY-MM-DD') AS deadline,
+             category, DATE_FORMAT(deadline, '%Y-%m-%d') AS deadline,
              created_at AS "createdAt"
       FROM goals WHERE user_id = ${userId} ORDER BY created_at DESC
     `,
     sql`
       SELECT id, description, amount, type, category,
-             to_char(date, 'YYYY-MM-DD') AS date,
+             DATE_FORMAT(date, '%Y-%m-%d') AS date,
              created_at AS "createdAt"
       FROM transactions WHERE deleted = FALSE AND user_id = ${userId} ORDER BY date DESC
     `,
@@ -102,9 +102,9 @@ export default async function MetasPage() {
     `,
   ])
 
-  const goals = goalRows as Goal[]
+  const goals = goalRows as unknown as Goal[]
   const transactions: Transaction[] = txRows.map((r) => ({ ...r, amount: Number(r.amount) })) as Transaction[]
-  const categories = catRows as { name: string; type: string }[]
+  const categories = catRows as unknown as { name: string; type: string }[]
   const contributions: Record<string, number> = {}
   for (const r of contribRows) {
     contributions[r.goalId] = Number(r.total)

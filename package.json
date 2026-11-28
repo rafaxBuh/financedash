@@ -9,11 +9,11 @@
     "lint": "next lint"
   },
   "dependencies": {
-    "@neondatabase/serverless": "^1.1.0",
     "@types/bcryptjs": "^2.4.6",
     "bcryptjs": "^3.0.3",
     "date-fns": "^3.6.0",
     "lucide-react": "^0.378.0",
+    "mysql2": "^3.24.6",
     "next": "14.2.35",
     "next-auth": "^4.24.14",
     "pluggy-sdk": "^0.85.2",

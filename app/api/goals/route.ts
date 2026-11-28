@@ -4,17 +4,18 @@ import { requireSession } from '@/lib/api-auth'
 import { goalSchema, safeId } from '@/lib/validate'
 
 export async function GET() {
-  const { error } = await requireSession()
+  const { session, error } = await requireSession()
   if (error) return error
+  const userId = (session!.user as { id: string }).id
 
   try {
     await initDB()
     const sql = getDB()
     const rows = await sql`
       SELECT id, name, type, target_amount AS "targetAmount",
-             category, to_char(deadline, 'YYYY-MM-DD') AS deadline,
+             category, DATE_FORMAT(deadline, '%Y-%m-%d') AS deadline,
              created_at AS "createdAt"
-      FROM goals
+      FROM goals WHERE user_id = ${userId}
       ORDER BY created_at DESC
     `
     return NextResponse.json(rows)
@@ -24,8 +25,9 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  const { error } = await requireSession()
+  const { session, error } = await requireSession()
   if (error) return error
+  const userId = (session!.user as { id: string }).id
 
   try {
     await initDB()
@@ -42,18 +44,18 @@ export async function POST(req: NextRequest) {
     const { name, type, target_amount, category, deadline } = parsed.data
     const id = safeId()
 
-    const rows = await sql`
-      INSERT INTO goals (id, name, type, target_amount, category, deadline)
+    const inserted = await sql`
+      INSERT INTO goals (id, user_id, name, type, target_amount, category, deadline)
       VALUES (
-        ${id}, ${name}, ${type}, ${target_amount},
+        ${id}, ${userId}, ${name}, ${type}, ${target_amount},
         ${category ?? null}, ${deadline ?? null}
-      )
-      RETURNING id, name, type,
+      )`
+    const rows = inserted.affectedRows ? await sql`SELECT id, name, type,
                 target_amount AS "targetAmount",
                 category,
-                to_char(deadline, 'YYYY-MM-DD') AS deadline,
+                DATE_FORMAT(deadline, '%Y-%m-%d') AS deadline,
                 created_at AS "createdAt"
-    `
+     FROM goals WHERE id = ${id}` : []
     return NextResponse.json(rows[0], { status: 201 })
   } catch {
     return NextResponse.json({ error: 'Erro interno' }, { status: 500 })

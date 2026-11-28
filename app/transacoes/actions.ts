@@ -27,13 +27,13 @@ export async function createTransaction(
   const { description, amount, type, category, date } = parsed.data
   const id = safeId()
 
-  const rows = await sql`
+  const inserted = await sql`
     INSERT INTO transactions (id, user_id, description, amount, type, category, date)
-    VALUES (${id}, ${userId}, ${description}, ${amount}, ${type}, ${category}, ${date})
-    RETURNING id, description, amount, type, category,
-              to_char(date, 'YYYY-MM-DD') AS date,
+    VALUES (${id}, ${userId}, ${description}, ${amount}, ${type}, ${category}, ${date})`
+    const rows = inserted.affectedRows ? await sql`SELECT id, description, amount, type, category,
+              DATE_FORMAT(date, '%Y-%m-%d') AS date,
               created_at AS "createdAt"
-  `
+   FROM transactions WHERE id = ${id}` : []
 
   revalidatePath('/transacoes')
   revalidatePath('/')
@@ -51,9 +51,8 @@ export async function removeTransaction(id: string): Promise<void> {
   const result = await sql`
     UPDATE transactions SET deleted = TRUE
     WHERE id = ${id} AND user_id = ${userId}
-    RETURNING id
   `
-  if (result.length === 0) throw new Error('Transação não encontrada')
+  if (result.affectedRows === 0) throw new Error('Transação não encontrada')
 
   revalidatePath('/transacoes')
   revalidatePath('/')

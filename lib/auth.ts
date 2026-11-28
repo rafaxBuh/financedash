@@ -1,6 +1,6 @@
 import CredentialsProvider from 'next-auth/providers/credentials'
 import bcrypt from 'bcryptjs'
-import { getDB } from './db'
+import { getDB, initDB } from './db'
 import { isRateLimited } from './rate-limit'
 import type { NextAuthOptions } from 'next-auth'
 
@@ -23,6 +23,7 @@ export const authOptions: NextAuthOptions = {
           throw new Error('Muitas tentativas. Aguarde 15 minutos.')
         }
 
+        await initDB()
         const sql = getDB()
         const rows = await sql`
           SELECT id, email, password_hash FROM users WHERE email = ${credentials.email} LIMIT 1

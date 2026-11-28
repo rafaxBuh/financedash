@@ -15,8 +15,9 @@ export async function POST() {
   }
 
   try {
+    const userId = (session!.user as { id: string }).id
     const sql = getDB()
-    const accounts = await sql`SELECT item_id AS "itemId" FROM connected_accounts`
+    const accounts = await sql`SELECT item_id AS "itemId" FROM connected_accounts WHERE user_id = ${userId}`
 
     if (accounts.length === 0) {
       return NextResponse.json({ imported: 0, message: 'Nenhuma conta conectada' })

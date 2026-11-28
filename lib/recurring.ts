@@ -22,8 +22,8 @@ export async function processDueRecurring(): Promise<void> {
 
     const due = await sql`
       SELECT id, user_id, description, amount, type, category, frequency,
-             to_char(next_date, 'YYYY-MM-DD') AS next_date,
-             to_char(end_date,  'YYYY-MM-DD') AS end_date
+             DATE_FORMAT(next_date, '%Y-%m-%d') AS next_date,
+             DATE_FORMAT(end_date, '%Y-%m-%d') AS end_date
       FROM recurring_transactions
       WHERE active = TRUE AND next_date <= ${today}
     `

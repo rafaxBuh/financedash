@@ -3,12 +3,11 @@ import { getConnectToken } from '@/lib/pluggy'
 import { requireSession } from '@/lib/api-auth'
 
 export async function POST(req: NextRequest) {
-  const { error } = await requireSession()
+  const { session, error } = await requireSession()
   if (error) return error
 
   try {
-    const body = await req.json().catch(() => ({}))
-    const clientUserId = typeof body.clientUserId === 'string' ? body.clientUserId.slice(0, 200) : undefined
+    const clientUserId = (session!.user as { id: string }).id
     const token = await getConnectToken(clientUserId)
     return NextResponse.json({ accessToken: token })
   } catch {

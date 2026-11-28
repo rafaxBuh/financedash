@@ -50,9 +50,9 @@ export async function deleteGoal(id: string): Promise<void> {
   const sql = getDB()
 
   const result = await sql`
-    DELETE FROM goals WHERE id = ${id} AND user_id = ${userId} RETURNING id
+    DELETE FROM goals WHERE id = ${id} AND user_id = ${userId}
   `
-  if (result.length === 0) throw new Error('Meta não encontrada')
+  if (result.affectedRows === 0) throw new Error('Meta não encontrada')
 
   revalidateAll()
 }

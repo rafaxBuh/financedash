@@ -1,13 +1,13 @@
 # FinanceDash
 
-Aplicativo Next.js com autenticação, Neon/PostgreSQL e painel financeiro PF/PJ.
+Aplicativo Next.js com autenticação, MySQL/MariaDB e painel financeiro PF/PJ.
 
 ## Executar no Antigravity
 
 ```powershell
 npm ci
 Copy-Item .env.local.example .env.local
-# Configure DATABASE_URL, NEXTAUTH_SECRET e NEXTAUTH_URL em .env.local.
+# Configure DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD, NEXTAUTH_SECRET e NEXTAUTH_URL em .env.local.
 # Para uso local: NEXTAUTH_URL=http://localhost:3000
 npm run dev
 ```
@@ -48,9 +48,15 @@ Referências oficiais: [Listar transações](https://developers.belvo.com/apis/b
 ## Verificação
 
 ```powershell
-node --test tests/finance.test.cjs
+node --test tests/*.test.cjs
 npx tsc --noEmit
 npm run build
 ```
 
-Os testes cobrem exclusão de lançamentos futuros do saldo histórico, prioridade de saldos informados, recorrências e término, fronteira de sete dias, valor de parcela versus dívida, saldo negativo e dados vazios. Operações reais de persistência e importação dependem de Neon e Belvo configurados e não foram verificadas com credenciais de produção.
+Os testes cobrem exclusão de lançamentos futuros do saldo histórico, prioridade de saldos informados, recorrências e término, fronteira de sete dias, valor de parcela versus dívida, saldo negativo e dados vazios. Operações reais de persistência e importação dependem de MySQL e Belvo configurados e não foram verificadas com credenciais de produção.
+
+## Hospedagem Hostinger
+
+Use o MySQL/MariaDB do plano Business. Crie um banco exclusivo para este aplicativo e informe DB_HOST=127.0.0.1, DB_PORT=3306, DB_NAME, DB_USER e DB_PASSWORD no ambiente Node.js da Hostinger. Use o prefixo completo fornecido pelo painel nos nomes do banco e usuário. Configure NEXTAUTH_URL com o endereço HTTPS publicado e NEXTAUTH_SECRET com uma chave aleatória persistente. Cadastre sua conta na página /cadastro após a implantação.
+
+Esta versão cria tabelas em um banco MySQL vazio. Não copia automaticamente dados de uma instalação PostgreSQL anterior. As operações de inserção e leitura usam parâmetros vinculados; as APIs de movimentações, metas e contas bancárias filtram os registros pelo usuário autenticado. O webhook Pluggy exige segredo configurado.

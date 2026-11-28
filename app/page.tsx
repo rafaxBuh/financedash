@@ -15,21 +15,21 @@ export default async function DashboardPage() {
   await processDueRecurring()
   const sql = getDB()
   const [transactions, recurring, positions] = await Promise.all([
-    sql`SELECT t.id, t.description, t.amount, t.type, t.category, to_char(t.date, 'YYYY-MM-DD') AS date,
+    sql`SELECT t.id, t.description, t.amount, t.type, t.category, DATE_FORMAT(t.date, '%Y-%m-%d') AS date,
       t.created_at AS "createdAt", COALESCE(p.profile, 'unassigned') AS profile
       FROM transactions t LEFT JOIN finance_profiles p ON p.record_id = t.id AND p.user_id = ${userId}
       WHERE t.user_id = ${userId} AND t.deleted = FALSE ORDER BY t.date DESC`,
     sql`SELECT r.id, r.description, r.amount, r.type, r.category, r.frequency, r.active,
-      to_char(r.start_date, 'YYYY-MM-DD') AS "startDate", to_char(r.next_date, 'YYYY-MM-DD') AS "nextDate",
-      to_char(r.end_date, 'YYYY-MM-DD') AS "endDate", r.created_at AS "createdAt", COALESCE(p.profile, 'unassigned') AS profile
+      DATE_FORMAT(r.start_date, '%Y-%m-%d') AS "startDate", DATE_FORMAT(r.next_date, '%Y-%m-%d') AS "nextDate",
+      DATE_FORMAT(r.end_date, '%Y-%m-%d') AS "endDate", r.created_at AS "createdAt", COALESCE(p.profile, 'unassigned') AS profile
       FROM recurring_transactions r LEFT JOIN finance_profiles p ON p.record_id = r.id AND p.user_id = ${userId}
       WHERE r.user_id = ${userId}`,
-    sql`SELECT id, name, kind, profile, amount, credit_limit AS limit, payment, remaining, payoff,
-      to_char(due_date, 'YYYY-MM-DD') AS "dueDate", updated_at AS "updatedAt"
+    sql`SELECT id, name, kind, profile, amount, credit_limit AS creditLimit, payment, remaining, payoff,
+      DATE_FORMAT(due_date, '%Y-%m-%d') AS "dueDate", updated_at AS "updatedAt"
       FROM finance_positions WHERE user_id = ${userId} ORDER BY updated_at DESC`,
   ])
   return <FinanceDashboard today={todayKey()}
     transactions={transactions.map(r => ({ ...r, amount: Number(r.amount) })) as FinanceTransaction[]}
     recurring={recurring.map(r => ({ ...r, amount: Number(r.amount) })) as FinanceRecurring[]}
-    positions={positions.map(r => ({ ...r, amount: Number(r.amount), limit: Number(r.limit), payment: Number(r.payment), remaining: Number(r.remaining), payoff: r.payoff === null ? null : Number(r.payoff) })) as Position[]} />
+    positions={positions.map(r => ({ ...r, amount: Number(r.amount), limit: Number(r.creditLimit), payment: Number(r.payment), remaining: Number(r.remaining), payoff: r.payoff === null ? null : Number(r.payoff) })) as Position[]} />
 }
