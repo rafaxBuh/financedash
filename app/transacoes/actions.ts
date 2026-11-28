@@ -7,6 +7,7 @@ import { getDB, initDB } from '@/lib/db'
 import { transactionSchema, safeId } from '@/lib/validate'
 import type { Transaction } from '@/lib/types'
 import { initPanoramaImport } from '@/lib/panorama-sync'
+import type { TransferOverride } from '@/lib/types'
 
 async function getAuthUserId(): Promise<string> {
   const session = await getServerSession(authOptions)
@@ -38,6 +39,7 @@ export async function createTransaction(
 
   revalidatePath('/transacoes')
   revalidatePath('/')
+  revalidatePath('/metas')
   return { ...rows[0], amount: Number(rows[0].amount) } as Transaction
 }
 
@@ -57,6 +59,7 @@ export async function removeTransaction(id: string): Promise<void> {
 
   revalidatePath('/transacoes')
   revalidatePath('/')
+  revalidatePath('/metas')
 }
 
 export async function categorizeTransaction(id:string,category:string|null):Promise<{category:string;categoryEdited:boolean}> {
@@ -83,6 +86,18 @@ export async function categorizeTransaction(id:string,category:string|null):Prom
   } else {
     await sql`UPDATE transactions SET category=${value} WHERE id=${id} AND user_id=${userId} AND deleted=FALSE`
   }
-  revalidatePath('/transacoes');revalidatePath('/')
+  revalidatePath('/transacoes');revalidatePath('/');revalidatePath('/metas')
   return {category:String(value),categoryEdited:Boolean(row.automaticCategory) && category!==null}
+}
+
+export async function setTransferClassification(id:string,mode:TransferOverride):Promise<void> {
+  const userId=await getAuthUserId()
+  if(!id?.trim() || id.length>191 || !['auto','internal','external'].includes(mode))throw Error('Classificação inválida.')
+  await initPanoramaImport()
+  const sql=getDB()
+  const owned=await sql`SELECT id FROM transactions WHERE id=${id} AND user_id=${userId} AND deleted=FALSE`
+  if(!owned.length)throw Error('Movimentação não encontrada.')
+  await sql`INSERT INTO finance_transfer_overrides(user_id,record_id,mode) VALUES(${userId},${id},${mode})
+    ON DUPLICATE KEY UPDATE mode=VALUES(mode)`
+  revalidatePath('/');revalidatePath('/transacoes');revalidatePath('/metas')
 }

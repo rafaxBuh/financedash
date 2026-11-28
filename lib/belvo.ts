@@ -14,7 +14,6 @@ export async function syncBelvo(userId: string, email: string) {
   const link = z.string().uuid().parse(process.env.BELVO_LINK_ID)
   const base = process.env.BELVO_ENV === 'production' ? 'https://api.belvo.com' : 'https://sandbox.belvo.com'
   const auth = Buffer.from(`${process.env.BELVO_SECRET_ID}:${process.env.BELVO_SECRET_PASSWORD}`).toString('base64')
-  const profile = z.enum(['PF', 'PJ', 'unassigned']).parse(process.env.BELVO_PROFILE || 'unassigned')
   await initFinanceDB()
   const sql = getDB()
   let imported = 0, skipped = 0, page = 1
@@ -32,7 +31,6 @@ export async function syncBelvo(userId: string, email: string) {
         VALUES (${id}, ${userId}, ${tx.description || 'Movimentação Belvo'}, ${Math.abs(tx.amount)}, ${tx.type === 'INFLOW' ? 'income' : 'expense'}, ${tx.category || 'Outros'}, ${tx.value_date})
         ON DUPLICATE KEY UPDATE id = id`
       if (rows.affectedRows === 1) imported++
-      await sql`INSERT INTO finance_profiles (user_id, record_id, profile) VALUES (${userId}, ${id}, ${profile}) ON DUPLICATE KEY UPDATE profile = profile`
     }
     if (!result.next) return { imported, skipped }
     page++

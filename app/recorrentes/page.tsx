@@ -14,7 +14,7 @@ export default async function RecorrentesPage() {
   const userId = (session.user as { id: string }).id
 
   await initDB()
-  await processDueRecurring()
+  await processDueRecurring(userId)
   const sql = getDB()
 
   const [recurRows, catRows] = await Promise.all([

@@ -17,6 +17,8 @@ export type IncomeCategory =
   | 'Outros'
 
 export type Category = string
+export type TransferOverride = 'auto' | 'internal' | 'external'
+export type TransferStatus = 'internal' | 'external' | 'review'
 
 export interface Transaction {
   id: string
@@ -30,6 +32,16 @@ export interface Transaction {
   accountName?: string | null
   automaticCategory?: string | null
   categoryEdited?: boolean
+  transferOverride?: TransferOverride | null
+  transferReference?: string | null
+  counterpartyAccountId?: string | null
+  /** A verified shared holder, never inferred from a generic Pix description. */
+  sameOwner?: boolean
+  transferLike?: boolean
+  transferStatus?: TransferStatus
+  transferReason?: string
+  transferPairId?: string | null
+  transferCandidateIds?: string[]
 }
 
 export interface MonthlyData {

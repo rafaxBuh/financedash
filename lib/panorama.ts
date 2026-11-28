@@ -122,6 +122,7 @@ export async function panoramaTools(userId: string) {
 const PANORAMA_READ_TOOLS = {
   connections: 'list_connections',
   accounts: 'open_finance_list_accounts',
+  owners: 'open_finance_list_owners',
   transactions: 'open_finance_list_transactions',
   bills: 'open_finance_list_bills',
 } as const

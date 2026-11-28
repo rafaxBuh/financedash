@@ -48,13 +48,13 @@ export function getCurrentMonthTransactions(transactions: Transaction[]): Transa
 
 export function getTotalIncome(transactions: Transaction[]): number {
   return transactions
-    .filter((t) => t.type === 'income')
+    .filter((t) => t.type === 'income' && t.transferStatus!=='internal')
     .reduce((sum, t) => sum + t.amount, 0)
 }
 
 export function getTotalExpenses(transactions: Transaction[]): number {
   return transactions
-    .filter((t) => t.type === 'expense')
+    .filter((t) => t.type === 'expense' && t.transferStatus!=='internal')
     .reduce((sum, t) => sum + t.amount, 0)
 }
 

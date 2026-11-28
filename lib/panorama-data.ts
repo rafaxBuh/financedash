@@ -1,4 +1,4 @@
-export type PanoramaResource = 'connections' | 'accounts' | 'transactions' | 'bills'
+export type PanoramaResource = 'connections' | 'accounts' | 'owners' | 'transactions' | 'bills'
 export interface PanoramaPage {
   records: Record<string, unknown>[]
   nextCursor: string | null

@@ -1,6 +1,6 @@
 # FinanceDash
 
-Aplicativo Next.js com autenticação, MySQL/MariaDB e painel financeiro PF/PJ.
+Aplicativo Next.js com autenticação, MySQL/MariaDB, extrato por conta e painel financeiro.
 
 ## Executar no Antigravity
 
@@ -18,23 +18,25 @@ Para visualizar as quatro abas sem banco nem login, acesse http://localhost:3000
 
 ## Painel
 
-- **Resumo:** saldo, resultado do mês, limite disponível informado, dívida, fluxo diário, categorias e últimas movimentações.
-- **Próximos 7 dias:** hoje e os seis dias seguintes, pagamentos, entradas previstas, linha de saldo projetado e margem para gastar.
+- **Resumo:** entradas de fora, pagamentos a terceiros, resultado, saldo bancário, gráficos e últimas movimentações.
+- **Projeção:** horizontes de 7, 14, 21 ou 30 dias, pagamentos, entradas previstas, saldo projetado e margem para gastar.
 - **Despesas:** distribuição por categoria, recorrências cadastradas, extrato, cartões e parcelamentos informados.
-- **Oportunidades:** maior categoria de despesa, cenário hipotético de redução de 10%, alerta de saldo negativo e comparação nominal entre parcelas e cotação de quitação.
+- **Transferências:** movimentação bruta, transferências entre contas próprias e itens que precisam de conferência no extrato.
 
-Os filtros de 30, 60 e 90 dias afetam o histórico de despesas e fluxo. Resultado do mês usa o mês atual; saldo e posições representam o estado informado; a previsão sempre cobre sete dias. Os registros podem ser classificados como PF, PJ ou sem classificação pelo seletor em cada lançamento ou recorrência. Sem classificação permanece visível no consolidado e em seu filtro próprio.
+Os filtros de 30, 60 e 90 dias afetam o histórico. O horizonte da projeção é independente: a opção de 7 dias cobre hoje e os seis dias seguintes, e as opções de 14, 21 e 30 dias ampliam essa janela. O filtro de conta restringe as movimentações e os saldos vinculados à conta selecionada.
 
-O saldo é a soma das contas informadas. Na ausência delas, é o resultado dos lançamentos históricos, identificado como tal. Não há conciliação automática dos saldos informados: atualize-os excluindo o registro anterior e cadastrando o atual. A projeção considera lançamentos futuros, recorrências ativas e o próximo vencimento informado de cartões, empréstimos e parcelamentos. Não cadastre a mesma obrigação em mais de uma fonte para evitar contagem duplicada. Valores de cartão são compromissos informados, não faturas bancárias importadas.
+Transferências confirmadas entre contas próprias continuam no extrato e na movimentação da conta, mas não aumentam os totais de entradas de fora ou pagamentos a terceiros. O volume dos pares conciliados considera cada par uma vez; entradas e saídas próprias sem par aparecem separadamente. A classificação considera os registros completos antes dos filtros de período ou conta. Coincidência de valor e data, sem evidência suficiente, exige conferência e não apaga um recebimento legítimo. O extrato permite corrigir a classificação sem remover a movimentação original.
+
+O saldo bancário usa os saldos da última coleta. Na ausência de saldos bancários ou informados, o painel usa o resultado dos lançamentos históricos e identifica essa origem. A projeção considera lançamentos futuros cadastrados, recorrências ativas e o próximo vencimento informado de cartões, empréstimos e parcelamentos. Selecionar um horizonte maior não cria cobranças ou recebimentos futuros a partir do extrato passado. Se não houver compromissos nessa janela, a agenda permanece vazia. Não cadastre a mesma obrigação em mais de uma fonte para evitar contagem duplicada. Valores de cartão cadastrados manualmente não representam uma fatura detalhada importada do banco.
 
 ## Belvo
 ### Panorama Belvo via OAuth
 
-A tela **Contas** usa exclusivamente a Belvo. Clique em **Conectar com a Belvo** e autorize o FinanceDash na sua conta Panorama. O retorno é `/api/panorama/callback` no domínio de `NEXTAUTH_URL`. Não são necessárias chaves da API comercial para essa autorização.
+A tela **Contas** usa exclusivamente a Belvo. Clique em **Conectar banco** e autorize o FinanceDash na sua conta Panorama. O retorno é `/api/panorama/callback` no domínio de `NEXTAUTH_URL`. Não são necessárias chaves da API comercial para essa autorização.
 
 O SDK oficial MCP executa descoberta OAuth, identificação do cliente por metadados HTTPS públicos, PKCE e renovação de tokens. A aplicação valida estado, cookie do navegador, prazo de dez minutos e emissor. Tokens e verificadores são criptografados com AES-256-GCM, vinculados ao usuário, no MySQL. Mantenha `NEXTAUTH_SECRET` estável para preservar as conexões.
 
-A autorização e a importação são etapas separadas: após autorizar, use Sincronizar dados em Contas ou no painel. A importação lê contas e movimentações armazenadas na Belvo, com paginação, janela de 30/60/90 dias e identificação estável para evitar duplicação. O fluxo de caixa inclui apenas contas correntes/poupanças em BRL, sem somar compras de cartão ao pagamento de suas faturas. Saldos importados substituem saldos manuais no cálculo consolidado, com data de coleta indicada. Os recursos disponibilizados podem ser verificados em `/api/panorama/tools`, autenticado. O adaptador REST abaixo permanece disponível para instalações com acesso comercial.
+A autorização e a importação são etapas separadas: após autorizar, use **Atualizar extrato** em Contas ou no painel. A importação lê contas e movimentações armazenadas na Belvo, com paginação, janela de 30/60/90 dias e identificação estável para evitar duplicação. O fluxo de caixa inclui apenas contas correntes/poupanças em BRL, sem somar compras de cartão ao pagamento de suas faturas. Saldos importados substituem saldos manuais no cálculo consolidado, com data de coleta indicada. Os recursos disponibilizados podem ser verificados em `/api/panorama/tools`, autenticado. O adaptador REST abaixo permanece disponível para instalações com acesso comercial.
 
 ### API REST opcional
 
@@ -45,10 +47,9 @@ Configure as variáveis de `.env.local.example`:
 - `BELVO_SECRET_ID` e `BELVO_SECRET_PASSWORD`: chaves de API da Belvo.
 - `BELVO_LINK_ID`: UUID de um vínculo já autorizado na Belvo e com dados disponíveis.
 - `BELVO_OWNER_EMAIL`: email do usuário do FinanceDash autorizado a importar esse vínculo.
-- `BELVO_PROFILE`: `PF`, `PJ` ou `unassigned` para novos registros importados.
 - `BELVO_ENV`: `sandbox` (dados de teste) ou `production` (requer acesso de produção da Belvo).
 
-Clique em **Sincronizar Belvo** no painel. São lidas as páginas de transações já disponíveis para o vínculo configurado. A importação preserva a classificação editada pelo usuário e evita duplicação pela identidade da transação. Somente movimentações processadas em BRL e com direção conhecida entram no extrato. Pendentes e moedas diferentes são ignoradas e contadas na resposta.
+O adaptador REST é acionado pelo endpoint autenticado `POST /api/belvo/sync`. São lidas as páginas de transações já disponíveis para o vínculo configurado. A importação evita duplicação pela identidade da transação. Somente movimentações processadas em BRL e com direção conhecida entram no extrato. Pendentes e moedas diferentes são ignoradas e contadas na resposta.
 
 Esta versão suporta um vínculo Belvo por instalação, vinculado a um usuário por configuração do servidor. Não cria consentimentos, não inclui widget Belvo nem agenda sincronização automática; a atualização é manual. Saldos, limites, contratos, juros, faturas e parcelas precisam ser informados no painel.
 
@@ -62,10 +63,12 @@ npx tsc --noEmit
 npm run build
 ```
 
-Os testes cobrem exclusão de lançamentos futuros do saldo histórico, prioridade de saldos informados, recorrências e término, fronteira de sete dias, valor de parcela versus dívida, saldo negativo e dados vazios. Operações reais de persistência e importação dependem de MySQL e Belvo configurados e não foram verificadas com credenciais de produção.
+Os testes cobrem cálculos financeiros, classificação de transferências, limites das janelas de projeção, recorrências, saldos e dados vazios. Persistência e importação reais dependem de MySQL e Belvo configurados.
 
 ## Hospedagem Hostinger
 
 Use o MySQL/MariaDB do plano Business. Crie um banco exclusivo para este aplicativo e informe DB_HOST=127.0.0.1, DB_PORT=3306, DB_NAME, DB_USER e DB_PASSWORD no ambiente Node.js da Hostinger. Use o prefixo completo fornecido pelo painel nos nomes do banco e usuário. Configure NEXTAUTH_URL com o endereço HTTPS publicado e NEXTAUTH_SECRET com uma chave aleatória persistente. Cadastre sua conta na página /cadastro após a implantação.
+
+A implantação está vinculada à branch `main`. Alterações em uma branch de trabalho, como `feat/projecao-periodos`, só aparecem no site depois de integradas à `main`, enviadas ao GitHub e publicadas pela Hostinger. Confira o commit e o estado concluído da implantação antes de validar o site.
 
 Esta versão cria tabelas em um banco MySQL vazio. Não copia automaticamente dados de uma instalação PostgreSQL anterior. As operações de inserção e leitura usam parâmetros vinculados; as APIs de movimentações, metas e contas bancárias filtram os registros pelo usuário autenticado.

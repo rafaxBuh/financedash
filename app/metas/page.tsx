@@ -4,6 +4,8 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { redirect } from 'next/navigation'
 import MetasClient from './MetasClient'
+import { loadLedger } from '@/lib/ledger'
+import { todayKey } from '@/lib/finance'
 import {
   getTotalIncome,
   getTotalExpenses,
@@ -33,10 +35,8 @@ function calcProgress(
   transactions: Transaction[],
   contributions: Record<string, number>,
 ): GoalWithProgress {
-  const now = new Date()
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0]
-  const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().split('T')[0]
-  const monthTxs = transactions.filter((t) => t.date >= monthStart && t.date <= monthEnd)
+  const today=todayKey(),month=today.slice(0,7)
+  const monthTxs = transactions.filter((t) => t.date.startsWith(month) && t.date<=today && t.transferStatus!=='internal')
 
   let current = 0
 
@@ -86,12 +86,7 @@ export default async function MetasPage() {
              created_at AS "createdAt"
       FROM goals WHERE user_id = ${userId} ORDER BY created_at DESC
     `,
-    sql`
-      SELECT id, description, amount, type, category,
-             DATE_FORMAT(date, '%Y-%m-%d') AS date,
-             created_at AS "createdAt"
-      FROM transactions WHERE deleted = FALSE AND user_id = ${userId} ORDER BY date DESC
-    `,
+    loadLedger(userId),
     sql`SELECT name, type FROM categories ORDER BY type, name`,
     sql`
       SELECT gc.goal_id AS "goalId", COALESCE(SUM(gc.amount), 0) AS total

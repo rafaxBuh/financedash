@@ -1,11 +1,12 @@
 import { getDB, initDB } from '@/lib/db'
-import { Transaction } from '@/lib/types'
 import { processDueRecurring } from '@/lib/recurring'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { redirect } from 'next/navigation'
 import TransacoesClient from './TransacoesClient'
 import { initPanoramaImport } from '@/lib/panorama-sync'
+import { loadLedger } from '@/lib/ledger'
+import { todayKey } from '@/lib/finance'
 
 export const dynamic = 'force-dynamic'
 
@@ -16,30 +17,15 @@ export default async function TransacoesPage() {
 
   await initDB()
   await initPanoramaImport()
-  await processDueRecurring()
+  await processDueRecurring(userId)
   const sql = getDB()
 
   const [txRows, catRows] = await Promise.all([
-    sql`
-      SELECT t.id,t.description,t.amount,t.type,t.category,
-             DATE_FORMAT(t.date, '%Y-%m-%d') AS date,t.created_at AS createdAt,
-             d.account_id AS accountId,d.account_name AS accountName,
-             d.automatic_category AS automaticCategory,d.category_override IS NOT NULL AS categoryEdited
-      FROM transactions t LEFT JOIN panorama_transaction_details d ON d.transaction_id=t.id AND d.user_id=t.user_id
-      WHERE t.deleted = FALSE AND t.user_id = ${userId}
-      ORDER BY t.date DESC,t.created_at DESC
-    `,
+    loadLedger(userId),
     sql`SELECT id, name, type FROM categories WHERE name<>'Freelance' ORDER BY type, name`,
   ])
 
-  const transactions: Transaction[] = txRows.map((r) => ({
-    ...r,
-    category:r.category==='Freelance'?'Trabalho autônomo':r.category,
-    amount: Number(r.amount),
-    categoryEdited: Boolean(r.categoryEdited),
-  })) as Transaction[]
-
   const categories = catRows as unknown as { id: string; name: string; type: string }[]
 
-  return <TransacoesClient initialTransactions={transactions} initialCategories={categories} />
+  return <TransacoesClient initialTransactions={txRows} initialCategories={categories} today={todayKey()} />
 }

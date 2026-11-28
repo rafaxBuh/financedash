@@ -8,7 +8,7 @@ const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => {
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
 })
 const filterSchema = z.object({
-  resource: z.enum(['connections','accounts','transactions','bills']),
+  resource: z.enum(['connections','accounts','owners','transactions','bills']),
   start_date: date.optional(), end_date: date.optional(),
   page_size: z.coerce.number().int().min(1).max(50).optional(),
   cursor: z.string().min(1).max(4096).optional(),
