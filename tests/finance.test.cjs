@@ -52,3 +52,15 @@ test('bank snapshots replace manual balances and ledger totals rather than doubl
   assert.equal(result.balance,500)
   assert.match(result.balanceSource,/bancário/)
 })
+
+test('selectable forecast horizons include the last day and exclude the next, independently of history', () => {
+  for (const [days, last, outside] of [[7,'2026-12-03','2026-12-04'],[14,'2026-12-10','2026-12-11'],[21,'2026-12-17','2026-12-18'],[30,'2026-12-26','2026-12-27']]) {
+    const result = analyze([tx('inside', last, 100), tx('outside', outside, 900)], [], [position('account', 500)], today, 90, days)
+    assert.equal(result.projection.length, days)
+    assert.equal(result.daily.length, 90)
+    assert.equal(result.projection.at(-1).date, last)
+    assert.equal(result.projection.at(-1).saldo, 400)
+    assert.equal(result.available, 400)
+    assert.deepEqual(result.upcoming.map(r => r.id), ['inside'])
+  }
+})
