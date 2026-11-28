@@ -13,8 +13,8 @@ export function todayKey() { const parts = new Intl.DateTimeFormat('en-CA', { ti
 export const dateKey = (date: Date) => format(date, 'yyyy-MM-dd')
 export const money = (value: number) => value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 export const sum = (rows: { amount: number; type: string }[], type: string) => rows.filter(r => r.type === type).reduce((s, r) => s + r.amount, 0)
-export function forecast(transactions: FinanceTransaction[], recurring: FinanceRecurring[], positions: Position[], today: string) {
-  const end = dateKey(addDays(parseISO(today), 6))
+export function forecast(transactions: FinanceTransaction[], recurring: FinanceRecurring[], positions: Position[], today: string, forecastDays = 7) {
+  const end = dateKey(addDays(parseISO(today), forecastDays - 1))
   const entries: ForecastEntry[] = transactions.filter(t => t.date > today && t.date <= end).map(t => ({ ...t, source: 'Lançamento agendado' }))
   for (const r of recurring.filter(r => r.active)) {
     let cursor = r.nextDate
@@ -28,7 +28,7 @@ export function forecast(transactions: FinanceTransaction[], recurring: FinanceR
   for (const p of positions) if (p.kind !== 'account' && p.dueDate && p.dueDate >= today && p.dueDate <= end && p.payment > 0) entries.push({ id: p.id, description: p.name, date: p.dueDate, amount: p.payment, type: 'expense', source: p.kind === 'card' ? 'Fatura informada' : 'Parcela informada' })
   return entries.sort((a, b) => a.date.localeCompare(b.date))
 }
-export function analyze(transactions: FinanceTransaction[], recurring: FinanceRecurring[], positions: Position[], today: string, days: number) {
+export function analyze(transactions: FinanceTransaction[], recurring: FinanceRecurring[], positions: Position[], today: string, days: number, forecastDays = 7) {
   const start = dateKey(addDays(parseISO(today), 1 - days))
   const period = transactions.filter(t => t.date >= start && t.date <= today)
   const historical = transactions.filter(t => t.date <= today)
@@ -36,9 +36,9 @@ export function analyze(transactions: FinanceTransaction[], recurring: FinanceRe
   const accounts = bankAccounts.length ? bankAccounts : positions.filter(p => p.kind === 'account')
   const balance = accounts.length ? accounts.reduce((s, p) => s + p.amount, 0) : sum(historical, 'income') - sum(historical, 'expense')
   const categories = Object.entries(period.filter(t => t.type === 'expense').reduce<Record<string, number>>((map, t) => { map[t.category] = (map[t.category] || 0) + t.amount; return map }, {})).map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value)
-  const upcoming = forecast(transactions, recurring, positions, today)
+  const upcoming = forecast(transactions, recurring, positions, today, forecastDays)
   let projected = balance
-  const projection = Array.from({ length: 7 }, (_, index) => {
+  const projection = Array.from({ length: forecastDays }, (_, index) => {
     const date = dateKey(addDays(parseISO(today), index))
     projected += sum(upcoming.filter(t => t.date === date), 'income') - sum(upcoming.filter(t => t.date === date), 'expense')
     return { date, saldo: projected }
