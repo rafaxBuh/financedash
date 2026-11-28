@@ -16,6 +16,7 @@ export async function middleware(req: NextRequest) {
     pathname.startsWith('/icons/') ||
     pathname === '/sw.js' ||
     pathname === '/manifest.webmanifest' ||
+    pathname === '/oauth/panorama-client.json' ||
     pathname === '/favicon.ico'
   ) {
     return NextResponse.next()

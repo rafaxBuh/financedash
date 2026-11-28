@@ -18,11 +18,6 @@ export const categorySchema = z.object({
   type: z.enum(['income', 'expense']),
 })
 
-export const pluggyAccountSchema = z.object({
-  itemId: z.string().trim().min(1).max(200),
-  institutionName: z.string().trim().max(200).nullable().optional(),
-})
-
 export const goalSchema = z.object({
   name: z.string().trim().min(1, 'Nome obrigatório').max(100, 'Nome muito longo'),
   type: z.enum(['savings', 'expense_limit', 'income_target']),

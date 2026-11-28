@@ -1,232 +1,33 @@
 'use client'
-
-import { useEffect, useState, useCallback } from 'react'
-import Script from 'next/script'
-import { Building2, Plus, Trash2, RefreshCw, CheckCircle, AlertCircle } from 'lucide-react'
-
-interface ConnectedAccount {
-  id: string
-  itemId: string
-  institutionName: string | null
-  lastSyncedAt: string | null
+import { useEffect, useState } from 'react'
+import { Building2, ShieldCheck, CheckCircle2, ExternalLink, AlertCircle } from 'lucide-react'
+const messages: Record<string,string> = {
+  connected: 'Autorização da Belvo concluída. O Finance Dash pode consultar os recursos que você autorizou.',
+  cancelled: 'A autorização foi cancelada. Nenhuma conexão nova foi ativada.',
+  failed: 'Não foi possível concluir a autorização. Tente conectar novamente.',
+  unavailable: 'Não foi possível iniciar a autorização na Belvo. Tente novamente em alguns instantes.',
+  rate: 'Aguarde alguns minutos antes de tentar novamente.',
 }
-
-declare global {
-  interface Window {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    PluggyConnect: new (options: any) => { init: () => void }
-  }
-}
-
 export default function ContasPage() {
-  const [accounts, setAccounts] = useState<ConnectedAccount[]>([])
-  const [mounted, setMounted] = useState(false)
-  const [syncing, setSyncing] = useState(false)
-  const [syncMessage, setSyncMessage] = useState('')
-  const [connecting, setConnecting] = useState(false)
-  const [scriptReady, setScriptReady] = useState(false)
-  const [connectError, setConnectError] = useState('')
-
-  // Check for PluggyConnect on mount (handles cached script case)
-  useEffect(() => {
-    if (typeof window.PluggyConnect !== 'undefined') {
-      setScriptReady(true)
-    }
-  }, [])
-
-  const loadAccounts = useCallback(() => {
-    fetch('/api/pluggy/accounts')
-      .then((r) => r.json())
-      .then((data) => {
-        if (Array.isArray(data)) setAccounts(data)
-      })
-      .finally(() => setMounted(true))
-  }, [])
-
-  useEffect(() => { loadAccounts() }, [loadAccounts])
-
-  async function handleConnect() {
-    setConnecting(true)
-    setConnectError('')
-    try {
-      const res = await fetch('/api/pluggy/connect-token', { method: 'POST' })
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}))
-        throw new Error(data.error ?? `Erro ${res.status}`)
-      }
-      const { accessToken: token } = await res.json()
-
-      if (typeof window.PluggyConnect === 'undefined') {
-        throw new Error('Widget do Pluggy não carregou. Recarregue a página.')
-      }
-
-      const widget = new window.PluggyConnect({
-        connectToken: token,
-        includeSandbox: true,
-        onSuccess: async ({ item }: { item: { id: string; connector?: { name?: string } } }) => {
-          setConnecting(false)
-          await fetch('/api/pluggy/accounts', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              itemId: item.id,
-              institutionName: item.connector?.name ?? null,
-            }),
-          })
-          loadAccounts()
-        },
-        onError: (err: { message?: string }) => {
-          console.error('Pluggy Connect error:', err)
-          setConnectError(err?.message ?? 'Erro ao conectar banco.')
-          setConnecting(false)
-        },
-        onClose: () => setConnecting(false),
-      })
-      widget.init()
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Erro ao abrir conexão bancária.'
-      setConnectError(msg)
-      setConnecting(false)
-    }
+  const [connected,setConnected] = useState(false), [loading,setLoading] = useState(true), [error,setError] = useState(''), [notice,setNotice] = useState('')
+  useEffect(()=>{
+    setNotice(messages[new URLSearchParams(window.location.search).get('belvo') || ''] || '')
+    fetch('/api/panorama/status',{cache:'no-store'}).then(async response=>{
+      const data=await response.json();if(!response.ok)throw Error(data.error);setConnected(data.connected)
+    }).catch(()=>setError('Não foi possível consultar a conexão. Atualize a página para tentar novamente.')).finally(()=>setLoading(false))
+  },[])
+  async function disconnect() {
+    if (!window.confirm('Desconectar o Finance Dash da Belvo? Seus lançamentos já salvos serão mantidos.')) return
+    setError('');setLoading(true)
+    try { const response=await fetch('/api/panorama/status',{method:'DELETE'});if(!response.ok)throw Error();setConnected(false);setNotice('Conexão removida deste aplicativo. Você também pode revisar os consentimentos no Panorama da Belvo.') }
+    catch {setError('Não foi possível desconectar. Tente novamente.')}finally{setLoading(false)}
   }
-
-  async function handleDelete(itemId: string) {
-    await fetch(`/api/pluggy/accounts/${itemId}`, { method: 'DELETE' })
-    setAccounts((prev) => prev.filter((a) => a.itemId !== itemId))
-  }
-
-  async function handleSync() {
-    setSyncing(true)
-    setSyncMessage('')
-    try {
-      const res = await fetch('/api/pluggy/sync', { method: 'POST' })
-      const data = await res.json()
-      setSyncMessage(data.message ?? 'Sincronização concluída')
-      loadAccounts()
-    } catch {
-      setSyncMessage('Erro ao sincronizar.')
-    } finally {
-      setSyncing(false)
-    }
-  }
-
-  return (
-    <>
-      {/* Load Pluggy script immediately — don't wait for accounts fetch */}
-      <Script
-        src="https://cdn.pluggy.ai/pluggy-connect/latest/pluggy-connect.js"
-        strategy="afterInteractive"
-        onLoad={() => setScriptReady(true)}
-        onReady={() => setScriptReady(true)}
-        onError={() => setConnectError('Falha ao carregar o widget do Pluggy.')}
-      />
-
-      <div className="p-6 lg:p-8 space-y-6">
-        <div className="flex items-start justify-between gap-4 flex-wrap">
-          <div>
-            <h1 className="text-2xl font-bold text-text-primary">Contas Bancárias</h1>
-            <p className="text-text-muted text-sm mt-1">
-              Conecte suas contas para importar transações automaticamente
-            </p>
-          </div>
-
-          <div className="flex gap-3">
-            {accounts.length > 0 && (
-              <button
-                onClick={handleSync}
-                disabled={syncing}
-                className="flex items-center gap-2 px-4 py-2.5 bg-surface hover:bg-surface-2 border border-border text-text-primary text-sm font-medium rounded-lg transition-colors disabled:opacity-60"
-              >
-                <RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin' : ''}`} />
-                {syncing ? 'Sincronizando...' : 'Sincronizar tudo'}
-              </button>
-            )}
-            <button
-              onClick={handleConnect}
-              disabled={connecting || !scriptReady}
-              title={!scriptReady ? 'Carregando widget...' : undefined}
-              className="flex items-center gap-2 px-4 py-2.5 bg-accent hover:bg-accent-hover text-white text-sm font-medium rounded-lg transition-colors disabled:opacity-60 disabled:cursor-wait"
-            >
-              <Plus className="w-4 h-4" />
-              {connecting ? 'Abrindo...' : !scriptReady ? 'Carregando...' : 'Conectar banco'}
-            </button>
-          </div>
-        </div>
-
-        {connectError && (
-          <div className="flex items-start gap-2 bg-danger/10 border border-danger/20 rounded-xl px-4 py-3 text-danger text-sm">
-            <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-            <span>{connectError}</span>
-          </div>
-        )}
-
-        {syncMessage && (
-          <div className="flex items-center gap-2 bg-success/10 border border-success/20 rounded-xl px-4 py-3 text-success text-sm">
-            <CheckCircle className="w-4 h-4 flex-shrink-0" />
-            {syncMessage}
-          </div>
-        )}
-
-        {!mounted ? (
-          <div className="bg-surface border border-border rounded-xl p-8 animate-pulse h-40" />
-        ) : accounts.length === 0 ? (
-          <div className="bg-surface border border-border rounded-xl p-12 flex flex-col items-center text-center gap-4">
-            <div className="w-16 h-16 bg-surface-2 rounded-2xl flex items-center justify-center">
-              <Building2 className="w-8 h-8 text-text-muted" />
-            </div>
-            <div>
-              <p className="text-text-primary font-semibold">Nenhum banco conectado</p>
-              <p className="text-text-muted text-sm mt-1">
-                Conecte sua conta bancária para importar transações automaticamente
-              </p>
-            </div>
-            <button
-              onClick={handleConnect}
-              disabled={connecting || !scriptReady}
-              className="flex items-center gap-2 px-5 py-2.5 bg-accent hover:bg-accent-hover text-white text-sm font-medium rounded-lg transition-colors disabled:opacity-60 disabled:cursor-wait"
-            >
-              <Plus className="w-4 h-4" />
-              {!scriptReady ? 'Carregando...' : 'Conectar banco'}
-            </button>
-          </div>
-        ) : (
-          <div className="bg-surface border border-border rounded-xl divide-y divide-border">
-            {accounts.map((account) => (
-              <div key={account.id} className="flex items-center justify-between px-5 py-4 group">
-                <div className="flex items-center gap-4">
-                  <div className="w-10 h-10 bg-surface-2 rounded-lg flex items-center justify-center">
-                    <Building2 className="w-5 h-5 text-text-secondary" />
-                  </div>
-                  <div>
-                    <p className="text-text-primary text-sm font-medium">
-                      {account.institutionName ?? 'Banco conectado'}
-                    </p>
-                    <p className="text-text-muted text-xs mt-0.5">
-                      {account.lastSyncedAt
-                        ? `Última sincronização: ${new Date(account.lastSyncedAt).toLocaleString('pt-BR')}`
-                        : 'Nunca sincronizado'}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  onClick={() => handleDelete(account.itemId)}
-                  className="opacity-0 group-hover:opacity-100 transition-opacity p-2 hover:bg-danger/10 rounded-lg text-text-muted hover:text-danger"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-
-        <div className="bg-surface-2 border border-border rounded-xl p-4">
-          <p className="text-text-muted text-xs">
-            A integração bancária utiliza a <strong className="text-text-secondary">Pluggy</strong> — plataforma regulamentada pelo Banco Central via Open Finance.
-            Seus dados são criptografados e nunca armazenamos suas credenciais bancárias.
-            Requer configuração das variáveis <code className="text-accent">PLUGGY_CLIENT_ID</code> e <code className="text-accent">PLUGGY_CLIENT_SECRET</code>.
-          </p>
-        </div>
-      </div>
-    </>
-  )
+  return <div className="p-6 lg:p-10 space-y-6 max-w-5xl mx-auto"><header><p className="text-accent text-sm font-semibold uppercase tracking-widest mb-2">Open Finance</p><h1 className="text-3xl font-bold">Contas bancárias</h1><p className="text-text-secondary mt-2">Conecte o Finance Dash ao Panorama da Belvo.</p></header>
+    {notice && <p role="status" className="rounded-xl border border-orange-400/30 bg-orange-400/5 p-4 text-sm">{notice}</p>}
+    {error && <p role="alert" className="rounded-xl border border-red-400/30 p-4 text-red-300 flex gap-2"><AlertCircle size={20}/>{error}</p>}
+    <section className="glass-panel rounded-2xl p-6 sm:p-8 space-y-6"><div className="flex items-start gap-4"><div className="rounded-2xl bg-accent/10 text-accent p-4"><Building2 size={30}/></div><div><h2 className="text-2xl font-semibold">Belvo Panorama</h2><p className="text-text-secondary mt-2">Use a mesma conta Belvo em que você já conectou seu banco. Você será direcionado à Belvo para revisar e autorizar o acesso do Finance Dash.</p></div></div>
+    <div className="border-t border-white/10 pt-5"><p className="flex items-center gap-2 font-semibold">{connected && <CheckCircle2 className="text-emerald-400" size={20}/>} {loading ? 'Verificando conexão…' : connected ? 'Finance Dash autorizado na Belvo' : 'Finance Dash ainda não autorizado'}</p><p className="text-sm text-text-secondary mt-2">{connected ? 'A autorização está salva. A importação dos lançamentos será validada com os recursos disponíveis na sua conexão; nenhum valor é simulado como dado bancário.' : 'Ter um banco conectado no Panorama é o primeiro passo. A autorização abaixo permite que este aplicativo use essa conexão.'}</p></div>
+    <div className="flex flex-wrap gap-3 items-center"><form method="post" action="/api/panorama/connect"><button disabled={loading} className="rounded-xl bg-accent hover:bg-accent-hover px-5 py-3 font-semibold disabled:opacity-50">{connected ? 'Reautorizar Belvo' : 'Conectar com a Belvo'}</button></form><a href="https://panorama.belvo.com/dashboard/" target="_blank" rel="noopener noreferrer" className="rounded-xl border border-white/15 px-4 py-3 inline-flex gap-2 items-center text-sm">Gerenciar bancos na Belvo <ExternalLink size={16}/></a>{connected && <button disabled={loading} onClick={disconnect} className="text-sm text-text-secondary px-3 py-2">Desconectar aplicativo</button>}</div></section>
+    <section className="glass-panel rounded-2xl p-5 flex gap-3"><ShieldCheck className="text-accent shrink-0"/><p className="text-sm text-text-secondary leading-relaxed">Sua senha bancária é informada somente no fluxo oficial do banco. Os tokens da autorização ficam criptografados no servidor e vinculados ao seu usuário. A conexão não permite movimentar dinheiro.</p></section>
+  </div>
 }

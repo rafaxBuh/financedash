@@ -42,12 +42,6 @@ async function initialize() {
     id VARCHAR(191) PRIMARY KEY, name VARCHAR(100) NOT NULL, type ENUM('income','expense') NOT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY category_name_type(name,type)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
-  await sql`CREATE TABLE IF NOT EXISTS connected_accounts (
-    id VARCHAR(191) PRIMARY KEY, user_id VARCHAR(191), item_id VARCHAR(191) NOT NULL UNIQUE,
-    institution_name VARCHAR(200), last_synced_at TIMESTAMP NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
   await sql`CREATE TABLE IF NOT EXISTS goals (
     id VARCHAR(191) PRIMARY KEY, user_id VARCHAR(191), name VARCHAR(100) NOT NULL,
     type ENUM('savings','expense_limit','income_target') NOT NULL, target_amount DECIMAL(12,2) NOT NULL,

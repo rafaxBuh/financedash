@@ -28,8 +28,17 @@ Os filtros de 30, 60 e 90 dias afetam o histórico de despesas e fluxo. Resultad
 O saldo é a soma das contas informadas. Na ausência delas, é o resultado dos lançamentos históricos, identificado como tal. Não há conciliação automática dos saldos informados: atualize-os excluindo o registro anterior e cadastrando o atual. A projeção considera lançamentos futuros, recorrências ativas e o próximo vencimento informado de cartões, empréstimos e parcelamentos. Não cadastre a mesma obrigação em mais de uma fonte para evitar contagem duplicada. Valores de cartão são compromissos informados, não faturas bancárias importadas.
 
 ## Belvo
+### Panorama Belvo via OAuth
 
-A integração do aplicativo usa a API REST no servidor. O conector MCP do vídeo não fornece automaticamente credenciais a uma aplicação Next.js.
+A tela **Contas** usa exclusivamente a Belvo. Clique em **Conectar com a Belvo** e autorize o FinanceDash na sua conta Panorama. O retorno é `/api/panorama/callback` no domínio de `NEXTAUTH_URL`. Não são necessárias chaves da API comercial para essa autorização.
+
+O SDK oficial MCP executa descoberta OAuth, identificação do cliente por metadados HTTPS públicos, PKCE e renovação de tokens. A aplicação valida estado, cookie do navegador, prazo de dez minutos e emissor. Tokens e verificadores são criptografados com AES-256-GCM, vinculados ao usuário, no MySQL. Mantenha `NEXTAUTH_SECRET` estável para preservar as conexões.
+
+A autorização e a importação são etapas separadas: esta tela confirma a autorização, sem apresentar transações simuladas como reais. Os recursos disponibilizados podem ser verificados em `/api/panorama/tools`, autenticado. O adaptador REST abaixo permanece disponível para instalações com acesso comercial.
+
+### API REST opcional
+
+O adaptador opcional usa a API REST no servidor. O conector MCP do vídeo não fornece automaticamente credenciais a uma aplicação Next.js.
 
 Configure as variáveis de `.env.local.example`:
 
@@ -41,7 +50,7 @@ Configure as variáveis de `.env.local.example`:
 
 Clique em **Sincronizar Belvo** no painel. São lidas as páginas de transações já disponíveis para o vínculo configurado. A importação preserva a classificação editada pelo usuário e evita duplicação pela identidade da transação. Somente movimentações processadas em BRL e com direção conhecida entram no extrato. Pendentes e moedas diferentes são ignoradas e contadas na resposta.
 
-Esta versão suporta um vínculo Belvo por instalação, vinculado a um usuário por configuração do servidor. Não cria consentimentos, não inclui widget Belvo nem agenda sincronização automática; a atualização é manual. Saldos, limites, contratos, juros, faturas e parcelas precisam ser informados no painel. Não importe a mesma conta simultaneamente pela Pluggy e pela Belvo: a deduplicação atua dentro de cada provedor. A integração Pluggy existente foi preservada.
+Esta versão suporta um vínculo Belvo por instalação, vinculado a um usuário por configuração do servidor. Não cria consentimentos, não inclui widget Belvo nem agenda sincronização automática; a atualização é manual. Saldos, limites, contratos, juros, faturas e parcelas precisam ser informados no painel.
 
 Referências oficiais: [Listar transações](https://developers.belvo.com/apis/belvoopenapispec/transactions/listtransactions), [integração no Brasil](https://developers.belvo.com/products/aggregation_brazil/aggregation-brazil-integration-widget).
 
@@ -59,4 +68,4 @@ Os testes cobrem exclusão de lançamentos futuros do saldo histórico, priorida
 
 Use o MySQL/MariaDB do plano Business. Crie um banco exclusivo para este aplicativo e informe DB_HOST=127.0.0.1, DB_PORT=3306, DB_NAME, DB_USER e DB_PASSWORD no ambiente Node.js da Hostinger. Use o prefixo completo fornecido pelo painel nos nomes do banco e usuário. Configure NEXTAUTH_URL com o endereço HTTPS publicado e NEXTAUTH_SECRET com uma chave aleatória persistente. Cadastre sua conta na página /cadastro após a implantação.
 
-Esta versão cria tabelas em um banco MySQL vazio. Não copia automaticamente dados de uma instalação PostgreSQL anterior. As operações de inserção e leitura usam parâmetros vinculados; as APIs de movimentações, metas e contas bancárias filtram os registros pelo usuário autenticado. O webhook Pluggy exige segredo configurado.
+Esta versão cria tabelas em um banco MySQL vazio. Não copia automaticamente dados de uma instalação PostgreSQL anterior. As operações de inserção e leitura usam parâmetros vinculados; as APIs de movimentações, metas e contas bancárias filtram os registros pelo usuário autenticado.
