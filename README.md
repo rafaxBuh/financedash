@@ -14,12 +14,13 @@ npm run dev
 
 Acesse http://localhost:3000. A configuração de autenticação e banco é necessária para usar os dados reais. As tabelas adicionais são criadas automaticamente sem apagar registros existentes.
 
-Para visualizar as quatro abas sem banco nem login, acesse http://localhost:3000/demonstracao com `npm run dev`. Essa rota usa somente dados fictícios, desativa gravações e não está disponível em produção.
+Para visualizar as abas sem banco nem login, acesse http://localhost:3000/demonstracao com `npm run dev`. Essa rota usa somente dados fictícios, desativa gravações e não está disponível em produção.
 
 ## Painel
 
 - **Resumo:** entradas de fora, pagamentos a terceiros, resultado, saldo bancário, gráficos e últimas movimentações.
 - **Projeção:** horizontes de 7, 14, 21 ou 30 dias, pagamentos, entradas previstas, saldo projetado e margem para gastar.
+- **Financiamentos:** cadastro manual de contratos, comparação de saldos devedores ou parcelas mensais, edição e quitação. Acesse diretamente por `/?aba=financiamentos`.
 - **Despesas:** distribuição por categoria, recorrências cadastradas, extrato, cartões e parcelamentos informados.
 - **Transferências:** movimentação bruta, transferências entre contas próprias e itens que precisam de conferência no extrato.
 
@@ -28,6 +29,8 @@ Os filtros de 30, 60 e 90 dias afetam o histórico. O horizonte da projeção é
 Transferências confirmadas entre contas próprias continuam no extrato e na movimentação da conta, mas não aumentam os totais de entradas de fora ou pagamentos a terceiros. O volume dos pares conciliados considera cada par uma vez; entradas e saídas próprias sem par aparecem separadamente. A classificação considera os registros completos antes dos filtros de período ou conta. Coincidência de valor e data, sem evidência suficiente, exige conferência e não apaga um recebimento legítimo. O extrato permite corrigir a classificação sem remover a movimentação original.
 
 O saldo bancário usa os saldos da última coleta. Na ausência de saldos bancários ou informados, o painel usa o resultado dos lançamentos históricos e identifica essa origem. A projeção considera lançamentos futuros cadastrados, recorrências ativas e o próximo vencimento informado de cartões, empréstimos e parcelamentos. Selecionar um horizonte maior não cria cobranças ou recebimentos futuros a partir do extrato passado. Se não houver compromissos nessa janela, a agenda permanece vazia. Não cadastre a mesma obrigação em mais de uma fonte para evitar contagem duplicada. Valores de cartão cadastrados manualmente não representam uma fatura detalhada importada do banco.
+
+No cadastro de financiamentos, informe o saldo devedor atual, a parcela mensal, as parcelas restantes e o próximo vencimento. Os gráficos usam esses valores informados, sem estimar juros ou amortização. A quitação retira o contrato dos totais ativos e da projeção; o registro permanece disponível para edição.
 
 ## Belvo
 ### Panorama Belvo via OAuth
